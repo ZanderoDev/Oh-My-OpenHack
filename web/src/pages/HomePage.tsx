@@ -182,7 +182,7 @@ export function HomePage({ scans, findings, chatId, loading, refresh }: { scans:
   async function ask(text = input) {
     const message = text.trim();
     if (!message || sending || pending || loadingChat) return;
-    if (!provider) { setError("Connect a provider in Settings to ask OpenHack."); return; }
+    if (!provider) { setError("Connect a provider in Settings to ask Oh My OpenHack."); return; }
     // Bind this send to the chat open right now; a switch mid-request must not
     // let the answer land in, or replace, a different conversation.
     const targetId = chat?.id ?? null;
@@ -281,21 +281,21 @@ export function HomePage({ scans, findings, chatId, loading, refresh }: { scans:
 
   return (
     <section className="page home-page">
-      <div className="home-brand" aria-label="OpenHack">
+      <div className="home-brand" aria-label="Oh My OpenHack">
         <GroundMark size={16} />
-        <span>OpenHack</span>
+        <span>Oh My OpenHack</span>
       </div>
       <div className="home-history">{history}</div>
       <div className="home-center">
         <div className="home-heading">
           <h1>What should we secure today?</h1>
-          <p>Ask about your projects, or tell OpenHack to scan code or pentest an app.</p>
+          <p>Ask about your projects, or tell Oh My OpenHack to scan code or pentest an app.</p>
         </div>
         {composer("home")}
         {error && <p className="home-error" role="alert">{error}</p>}
         {settings && !ready.length && (
           <p className="home-note">
-            No provider is ready. <a href="#/settings">Connect one in Settings</a> to ask OpenHack.
+            No provider is ready. <a href="#/settings">Connect one in Settings</a> to ask Oh My OpenHack.
           </p>
         )}
         {!loading && (
@@ -475,8 +475,8 @@ function Composer({
           ref={inputRef}
           rows={1}
           value={value}
-          aria-label="Ask OpenHack"
-          placeholder={variant === "home" ? "Ask OpenHack, or tell it what to do" : "Ask a follow-up"}
+          aria-label="Ask Oh My OpenHack"
+          placeholder={variant === "home" ? "Ask Oh My OpenHack, or tell it what to do" : "Ask a follow-up"}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape" && busy) { event.preventDefault(); onStop(); return; }

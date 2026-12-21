@@ -19,6 +19,12 @@
   letter-spacing: -0.01em;
   color: var(--fg);
 }
+@media (max-width: 440px) {
+  .home-brand {
+    left: 12px;
+    transform: none;
+  }
+}
 .home-history {
   position: absolute;
   top: 10px;

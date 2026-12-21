@@ -140,7 +140,7 @@ const SECTIONS: { title: string; rows: [string, string[]][] }[] = [
   {
     title: "Navigation",
     rows: [
-      ["Go to OpenHack Assistant", ["G", "H"]],
+      ["Go to Assistant", ["G", "H"]],
       ["Go to Dashboard", ["G", "D"]],
       ["Go to Scans", ["G", "S"]],
       ["Go to Findings", ["G", "F"]],
@@ -163,7 +163,7 @@ const SECTIONS: { title: string; rows: [string, string[]][] }[] = [
     rows: [["Next or previous finding", ["↓", "↑"]]],
   },
   {
-    title: "OpenHack Assistant",
+    title: "Assistant",
     rows: [
       ["Send", ["Enter"]],
       ["New line", ["Shift", "Enter"]],

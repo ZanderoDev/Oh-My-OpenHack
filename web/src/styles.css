@@ -511,6 +511,33 @@ button.sidebar-link {
 .sidebar-collapsed .sidebar-link span {
   display: none;
 }
+/* Move only the icon. Keep labels, shortcuts and hit targets stationary. */
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar :is(a, button) > svg {
+    transform-origin: center;
+    transition: transform 210ms cubic-bezier(.2, .75, .25, 1);
+  }
+  .sidebar .find-button { --icon-motion: rotate(-10deg) scale(1.13); }
+  .sidebar .collapse-toggle { --icon-motion: translateX(-2px); }
+  .sidebar .collapse-toggle[aria-expanded="false"] { --icon-motion: translateX(2px); }
+  .sidebar .sidebar-settings { --icon-motion: rotate(30deg) scale(1.06); }
+  .sidebar [data-theme-choice="light"] { --icon-motion: rotate(30deg) scale(1.1); }
+  .sidebar [data-theme-choice="dark"] { --icon-motion: rotate(-14deg) scale(1.1); }
+
+  .sidebar :is(a, button):focus-visible > svg {
+    transform: var(--icon-motion, translateY(-1px) scale(1.1));
+  }
+  @media (hover: hover) {
+    .sidebar :is(a, button):hover > svg {
+      transform: var(--icon-motion, translateY(-1px) scale(1.1));
+    }
+  }
+  .sidebar :is(a, button):active > svg {
+    transform: scale(.94);
+    transition-duration: 85ms;
+  }
+}
+
 /* Collapsed rail: hovering the rail swaps the brand tile for the expand button. */
 .sidebar-collapsed .collapse-toggle {
   position: absolute;
@@ -561,6 +588,36 @@ button.sidebar-link {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
+}
+/* Keep the ambient light clipped to the panel and behind its controls. */
+.main {
+  isolation: isolate;
+}
+.main::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  right: -9%;
+  bottom: -7%;
+  width: min(90%, 1120px);
+  height: min(57%, 620px);
+  background: url("/aurora.svg") center / 100% 100% no-repeat;
+  filter: blur(6px);
+  opacity: .29;
+  transform-origin: bottom right;
+  animation: aurora-drift 14s ease-in-out infinite alternate;
+}
+:root[data-theme="dark"] .main::before {
+  opacity: .7;
+}
+@keyframes aurora-drift {
+  0% { transform: scale(.95, 1.06); }
+  50% { transform: scale(1.12, .88) skewX(-8deg); }
+  100% { transform: scale(1.04, 1.18) skewX(5deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .main::before { animation: none; }
 }
 .page {
   min-width: 0;
@@ -2766,4 +2823,63 @@ button.sidebar-link {
 .update-notice-how code {
   font-size: 12px;
   user-select: all;
+}
+
+/* Three independent layers keep the stars still while their brightness varies. */
+.pixel-sky {
+  position: absolute;
+  inset: 56px 0 0;
+  z-index: -1;
+  pointer-events: none;
+  color: #455fa0;
+  opacity: .5;
+  mask-image: radial-gradient(ellipse at 50% 40%, transparent 16%, #000 69%);
+}
+:root[data-theme="dark"] .pixel-sky {
+  color: #d3e7ff;
+  opacity: .95;
+}
+.pixel-sky i {
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  mask: url("/pixel-stars.svg") repeat;
+  opacity: .55;
+}
+.pixel-sky i:nth-child(2) {
+  transform: scaleX(-1);
+  mask-position: 192px 81px;
+  mask-size: 431px 329px;
+  --period: 4.1s;
+  --phase: -1.7s;
+}
+.pixel-sky i:nth-child(3) {
+  transform: scaleY(-1);
+  mask-position: 57px 227px;
+  mask-size: 583px 445px;
+  --period: 6.7s;
+  --phase: -4s;
+}
+@keyframes star-light {
+  0%, 100% { opacity: .17; }
+  45% { opacity: .91; }
+  72% { opacity: .38; }
+  82% { opacity: .5; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pixel-sky i {
+    animation: star-light var(--period, 5.3s) ease-in-out var(--phase, -.8s) infinite;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  ::view-transition-new(root) {
+    animation: theme-reveal 580ms cubic-bezier(.4, 0, .2, 1) both;
+  }
+}
+@keyframes theme-reveal {
+  from { clip-path: circle(0 at 0 100%); }
+  to { clip-path: circle(142% at 0 100%); }
 }

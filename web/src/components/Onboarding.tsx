@@ -102,7 +102,7 @@ function Welcome({ onStart }: { onStart: () => void }) {
             <rect className="setup-mark-bar setup-mark-bar-3" x="46" y="161.5" width="73.25" height="17.75" />
           </svg>
         </div>
-        <h1 className="setup-rise" style={{ animationDelay: "900ms" }}>Welcome to OpenHack</h1>
+        <h1 className="setup-rise" style={{ animationDelay: "900ms" }}>Welcome to Oh My OpenHack</h1>
         <p className="setup-rise" style={{ animationDelay: "1020ms" }}>
           Scan your code and pentest your running apps, right on this machine.
         </p>

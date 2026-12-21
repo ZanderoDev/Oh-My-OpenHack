@@ -73,7 +73,7 @@ export function navigate(page: Page, id?: string, sub?: string) {
 export { replaceRoute };
 
 const NAV_ITEMS = [
-  { page: "home", label: "OpenHack Assistant", Icon: GoldGroundMark },
+  { page: "home", label: "Assistant", Icon: GoldGroundMark },
   { page: "dashboard", label: "Dashboard", Icon: IconNavOverview },
   { page: "scans", label: "Scans", Icon: IconNavScans },
   { page: "findings", label: "Findings", Icon: IconNavShield },
@@ -243,8 +243,22 @@ export function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+  const appliedTheme = useRef<string | null>(null);
   useEffect(() => {
-    document.documentElement.dataset.theme = resolvedTheme;
+    const previous = appliedTheme.current;
+    appliedTheme.current = resolvedTheme;
+    const apply = () => {
+      document.documentElement.dataset.theme = resolvedTheme;
+    };
+    if (!previous || previous === resolvedTheme || !document.startViewTransition ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      apply();
+      return;
+    }
+    const transition = document.startViewTransition(apply);
+    // A second theme choice can interrupt the pending snapshot.
+    void transition.ready.catch(() => {});
+    return () => transition.skipTransition();
   }, [resolvedTheme]);
   useEffect(() => {
     try {
@@ -287,9 +301,9 @@ export function App() {
       </a>
       <aside className="sidebar" aria-label="Sidebar">
         <div className="sidebar-header">
-          <a href="#/" className="brand" aria-label="OpenHack home">
+          <a href="#/" className="brand" aria-label="Oh My OpenHack home">
             <OpenHackLogo size={15} />
-            <span className="brand-name">OpenHack</span>
+            <span className="brand-name">Oh My OpenHack</span>
           </a>
           {!railForced && (
             <Button
@@ -358,6 +372,7 @@ export function App() {
       </aside>
       <div className="main-frame">
       <main id="main-content" className="main" tabIndex={-1}>
+        <div className="pixel-sky" aria-hidden="true"><i /><i /><i /></div>
         <ErrorBanner message={error} />
         <ErrorBoundary resetKey={`${route.page}/${route.id ?? ""}/${route.sub ?? ""}`} where="this page">
           {route.page === "home" && (

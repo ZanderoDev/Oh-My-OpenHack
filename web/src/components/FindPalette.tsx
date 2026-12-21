@@ -21,7 +21,7 @@ interface Result {
 }
 
 const PAGES: { page: Page; label: string; icon: ReactNode }[] = [
-  { page: "home", label: "OpenHack Assistant", icon: <GoldGroundMark size={16} /> },
+  { page: "home", label: "Assistant", icon: <GoldGroundMark size={16} /> },
   { page: "dashboard", label: "Dashboard", icon: <IconNavOverview size={16} /> },
   { page: "scans", label: "Scans", icon: <IconNavScans size={16} /> },
   { page: "findings", label: "Findings", icon: <IconNavShield size={16} /> },

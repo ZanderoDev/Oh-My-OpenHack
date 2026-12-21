@@ -43,7 +43,7 @@ export function SidebarLinks({
           <span>{label}</span>
         </a>
       ))}
-      <a className="sidebar-link" href={settingsHref} aria-label="Settings" title={rail ? "Settings" : undefined} aria-current={active ? "page" : undefined}>
+      <a className="sidebar-link sidebar-settings" href={settingsHref} aria-label="Settings" title={rail ? "Settings" : undefined} aria-current={active ? "page" : undefined}>
         <IconNavSettings size={16} />
         <span>Settings</span>
       </a>
@@ -51,6 +51,7 @@ export function SidebarLinks({
         <button
           type="button"
           className="sidebar-link sidebar-theme-step"
+          data-theme-choice={current.value}
           aria-label={`${current.label}. Switch to ${next.label.toLowerCase()}`}
           title={`${current.label}. Click for ${next.label.toLowerCase()}`}
           onClick={() => onThemeChange(next.value)}
@@ -69,6 +70,7 @@ export function SidebarLinks({
                 aria-label={label}
                 title={label}
                 className="theme-segment"
+                data-theme-choice={value}
                 data-checked={theme === value ? "" : undefined}
                 onClick={() => onThemeChange(value)}
               >

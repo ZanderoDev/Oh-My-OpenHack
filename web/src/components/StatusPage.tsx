@@ -11,9 +11,9 @@ function StatusShell({ dotGrid = true, compact = false, children }: { dotGrid?: 
     <div className={compact ? "status-page status-page-compact" : "status-page"}>
       {!compact && (
         <header className="status-header">
-          <a href="#/" className="status-brand" aria-label="OpenHack home">
+          <a href="#/" className="status-brand" aria-label="Oh My OpenHack home">
             <OpenHackLogo size={16} />
-            <span>OpenHack</span>
+            <span>Oh My OpenHack</span>
           </a>
         </header>
       )}

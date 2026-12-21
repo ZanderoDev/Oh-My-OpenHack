@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 480" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="arctic" gradientUnits="userSpaceOnUse" x1="96" x2="895">
+      <stop stop-color="#aa94ff" stop-opacity="0"/>
+      <stop offset=".28" stop-color="#9984ff"/>
+      <stop offset=".53" stop-color="#458eff"/>
+      <stop offset=".76" stop-color="#03c9dc"/>
+      <stop offset="1" stop-color="#4be7af"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-90%" width="180%" height="280%">
+      <feGaussianBlur stdDeviation="38 60"/>
+    </filter>
+    <filter id="silk" x="-40%" y="-90%" width="180%" height="280%">
+      <feGaussianBlur stdDeviation="7 17"/>
+    </filter>
+    <path id="ridge" d="M30 535 C270 536 316 300 522 345 S740 182 980 78"/>
+  </defs>
+  <g fill="none" stroke="url(#arctic)">
+    <use href="#ridge" stroke-width="198" opacity=".48" filter="url(#glow)"/>
+    <use href="#ridge" stroke-width="53" opacity=".83" filter="url(#silk)"/>
+    <path d="M122 524 C386 300 447 451 639 411 S824 195 973 192" stroke-width="62" opacity=".52" filter="url(#silk)"/>
+    <use href="#ridge" stroke="#f2ffff" stroke-width="12" transform="translate(0 22)" opacity=".83"/>
+  </g>
+</svg>

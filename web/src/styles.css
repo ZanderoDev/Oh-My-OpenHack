@@ -604,12 +604,13 @@ button.sidebar-link {
   height: min(57%, 620px);
   background: url("/aurora.svg") center / 100% 100% no-repeat;
   filter: blur(6px);
-  opacity: .29;
+  opacity: .7;
   transform-origin: bottom right;
   animation: aurora-drift 14s ease-in-out infinite alternate;
 }
-:root[data-theme="dark"] .main::before {
-  opacity: .7;
+:root[data-theme="light"] .main::before {
+  background-image: url("/arctic-aurora.svg");
+  opacity: .78;
 }
 @keyframes aurora-drift {
   0% { transform: scale(.95, 1.06); }
@@ -2859,6 +2860,20 @@ button.sidebar-link {
   mask-size: 583px 445px;
   --period: 6.7s;
   --phase: -4s;
+}
+/* Arctic Aurora uses larger pixels against the white panel. */
+:root[data-theme="light"] .pixel-sky {
+  color: #1674ed;
+  opacity: .96;
+}
+:root[data-theme="light"] .pixel-sky i {
+  mask-image: url("/arctic-stars.svg");
+}
+:root[data-theme="light"] .pixel-sky i:nth-child(2) {
+  color: #008e9c;
+}
+:root[data-theme="light"] .pixel-sky i:nth-child(3) {
+  color: #8045e3;
 }
 @keyframes star-light {
   0%, 100% { opacity: .17; }

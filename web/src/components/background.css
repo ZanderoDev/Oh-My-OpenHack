@@ -1,0 +1,76 @@
+.main:has(> .wallpaper)::before {
+  content: none;
+}
+.wallpaper {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  z-index: -1;
+  opacity: .32;
+}
+:root[data-theme="light"] .wallpaper {
+  opacity: .22;
+}
+.view-tabs.settings-tabs {
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+.background-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
+  gap: 16px;
+  max-width: 960px;
+}
+.background-options > div {
+  min-width: 0;
+}
+.background-option {
+  width: 100%;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.background-option:hover { border-color: var(--fg-3); }
+.background-option[aria-pressed="true"] {
+  border-color: var(--fg);
+  box-shadow: 0 0 0 1px var(--fg);
+}
+.background-option > :first-child {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background-color: var(--panel);
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.background-option .aurora {
+  background: var(--panel) url("/aurora.svg") center / cover;
+}
+:root[data-theme="light"] .background-option .aurora {
+  background-image: url("/arctic-aurora.svg");
+}
+.background-option strong {
+  display: block;
+  margin: 8px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.background-remove {
+  background: transparent;
+  color: var(--fg-2);
+  border: none;
+  padding: 8px;
+  cursor: pointer;
+}
+.background-remove:hover { color: var(--fg); }

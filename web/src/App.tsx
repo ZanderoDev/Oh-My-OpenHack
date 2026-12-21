@@ -1,3 +1,4 @@
+import { BackgroundProvider } from "./components/Background";
 import { Button } from "./components/controls/Button";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen, Search } from "./components/nucleo-icons";
@@ -372,7 +373,7 @@ export function App() {
       </aside>
       <div className="main-frame">
       <main id="main-content" className="main" tabIndex={-1}>
-        <div className="pixel-sky" aria-hidden="true"><i /><i /><i /></div>
+        <BackgroundProvider>
         <ErrorBanner message={error} />
         <ErrorBoundary resetKey={`${route.page}/${route.id ?? ""}/${route.sub ?? ""}`} where="this page">
           {route.page === "home" && (
@@ -425,6 +426,7 @@ export function App() {
           {route.page === "settings" && <SettingsPage tab={route.id} />}
           {route.page === "pro" && <ProPage />}
         </ErrorBoundary>
+        </BackgroundProvider>
       </main>
       </div>
     </div>

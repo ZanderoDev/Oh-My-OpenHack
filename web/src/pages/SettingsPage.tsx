@@ -1,3 +1,4 @@
+import { BackgroundSettings } from "../components/Background";
 import { Button } from "../components/controls/Button";
 import { NumberInput } from "../components/controls/NumberInput";
 import { Textarea } from "../components/controls/Textarea";
@@ -23,6 +24,7 @@ import { installUpdate, loadUpdate, useUpdate } from "../update";
 /** Settings tabs are routes: #/settings (Provider), #/settings/instructions, #/settings/workspace, #/settings/account. */
 export const SETTINGS_TABS = [
   ["provider", "Provider"],
+  ["background", "Background"],
   ["instructions", "System instructions"],
   ["limits", "Limits"],
   ["workspace", "Workspace"],
@@ -150,6 +152,7 @@ export function SettingsPage({ tab: requested }: { tab?: string }) {
           </nav>
           <div className="settings-scroll">
             <div className="settings-cards">
+              {tab === "background" && <BackgroundSettings />}
               {tab === "provider" && (
                 <section className="settings-card">
                   {!defaultReady && (

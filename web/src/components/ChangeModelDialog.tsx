@@ -1,11 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Dialog, DialogDescription, DialogTitle } from "./controls/Dialog";
 import { Select, type SelectOption } from "./controls/Select";
-import { Input } from "./controls/Input";
 import { Button } from "./controls/Button";
 import { ErrorBanner } from "./ui";
 import { request, errorMessage } from "../api";
-import { providerLabel, type ProviderRef } from "../../../src/shared/providers";
+import { providerLabel, type ProviderModel, type ProviderModelsResponse, type ProviderRef } from "../../../src/shared/providers";
 import type { Report, SettingsView } from "../../../src/shared/contracts";
 import { ProviderIcon } from "./provider-icons";
 import { Play, X } from "./nucleo-icons";
@@ -23,6 +22,7 @@ export function ChangeModelDialog({ scan, busy, onClose, onResume }: {
   const [provider, setProvider] = useState<ProviderRef>((scan.provider ?? "openai") as ProviderRef);
   const [model, setModel] = useState(scan.model);
   const [settings, setSettings] = useState<SettingsView>();
+  const [modelList, setModelList] = useState<{ provider: ProviderRef; models?: ProviderModel[]; error?: string }>();
   const [error, setError] = useState<string | null>(null);
   const [resuming, setResuming] = useState(false);
   useEffect(() => {
@@ -32,6 +32,17 @@ export function ChangeModelDialog({ scan, busy, onClose, onResume }: {
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<ProviderModelsResponse>(`/providers/${provider}/models`, { signal: controller.signal })
+      .then((result) => {
+        if (!controller.signal.aborted) setModelList({ provider, models: result.models });
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) setModelList({ provider, error: errorMessage(failure) });
+      });
+    return () => controller.abort();
+  }, [provider]);
   const current = (scan.provider ?? "openai") as ProviderRef;
   const ready = (settings?.providers ?? []).filter((item) => item.ready).map((item) => item.id as ProviderRef);
   const options: SelectOption[] = (settings
@@ -42,7 +53,25 @@ export function ChangeModelDialog({ scan, busy, onClose, onResume }: {
     label: settings ? providerLabel(ref, settings.customEndpoints) : ref,
     icon: <ProviderIcon provider={ref} size={14} />,
   }));
-  const savedModel = settings?.models?.[provider] ?? (provider === settings?.provider ? settings?.model : undefined);
+  const list = modelList?.provider === provider ? modelList : undefined;
+  const models = [...(list?.models ?? [])];
+  if (model && !models.some((item) => item.id === model)) models.unshift({ id: model, label: model });
+  const modelOptions: SelectOption[] = models.map((item) => ({
+    value: item.id,
+    label: item.label,
+    detail: item.label === item.id ? undefined : item.id,
+  }));
+  if (!model) modelOptions.unshift({
+    value: "",
+    label: !list ? "Loading models…" : models.length ? "Choose a model" : "No models available",
+  });
+  function changeProvider(value: string) {
+    const next = value as ProviderRef;
+    if (next === provider) return;
+    setModelList(undefined);
+    setProvider(next);
+    setModel(next === current ? scan.model : settings?.models?.[next] ?? (next === settings?.provider ? settings?.model : undefined) ?? "");
+  }
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!model.trim() || resuming || busy) return;
@@ -83,32 +112,24 @@ export function ChangeModelDialog({ scan, busy, onClose, onResume }: {
             <Select
               aria-label="Provider"
               value={provider}
-              onValueChange={(value) => setProvider(value as ProviderRef)}
+              onValueChange={changeProvider}
               options={options}
               disabled={working}
             />
           </div>
-          <label className="field" htmlFor="resume-model">
+          <div className="field">
             <span className="field-label">Model</span>
-            <Input
-              id="resume-model"
+            <Select
+              aria-label="Model"
               value={model}
-              onChange={(event) => setModel(event.target.value)}
-              placeholder="Model ID"
-              autoCapitalize="off"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              maxLength={200}
-              disabled={working}
-              required
+              onValueChange={setModel}
+              options={modelOptions}
+              disabled={working || !list || models.length === 0}
             />
             <small>
-              {savedModel
-                ? `Saved model for this provider: ${savedModel}`
-                : "Type the model ID to use for the rest of this scan."}
+              {!list ? "Loading models…" : list.error ? list.error : !models.length ? "No models listed for this provider." : "Select a model for the rest of this scan."}
             </small>
-          </label>
+          </div>
           <ErrorBanner message={error} />
         </div>
         <div className="dialog-footer">

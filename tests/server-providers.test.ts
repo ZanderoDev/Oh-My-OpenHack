@@ -178,3 +178,20 @@ test("provider refresh includes saved-key metadata and invokes a fresh probe on 
     expect(probes).toBe(2);
   });
 });
+
+test("dashboard lists models for URL-encoded custom provider IDs", async () => {
+  const provider = "custom:12345678-1234-1234-1234-123456789abc";
+  const models = [
+    { id: "demo/model-a", label: "Model A" },
+    { id: "demo/model-b", label: "Model B" },
+  ];
+  const app = await fixture(async ref => {
+    expect(ref).toBe(provider);
+    return models;
+  });
+  for (const segment of [encodeURIComponent(provider), provider]) {
+    const response = await fetch(`${app.url}/api/providers/${segment}/models?refresh=1`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ models });
+  }
+});

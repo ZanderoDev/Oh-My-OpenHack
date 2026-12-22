@@ -365,10 +365,11 @@ export function startDashboard(options: DashboardOptions): Bun.Server<void> {
           if (!emptyBodySchema.safeParse(await body(request)).success) throw new HttpError(400, "Provider refresh expects an empty JSON object.");
           return json({ providers: await workspace.refreshProviders() });
         }
-        const modelsRoute = path.match(/^\/api\/providers\/(openai|anthropic|morph|codex|claude-code|custom:[a-f0-9-]{36})\/models$/);
+        // Accept both literal and URL-encoded colons used by dashboard callers.
+        const modelsRoute = path.match(/^\/api\/providers\/(openai|anthropic|morph|codex|claude-code|custom(?::|%3[aA])[a-f0-9-]{36})\/models$/);
         if (modelsRoute) {
           if (method !== "GET") throw new HttpError(405, "Method not allowed.");
-          const provider = modelsRoute[1] as ProviderRef;
+          const provider = decodeURIComponent(modelsRoute[1]!) as ProviderRef;
           try { return json({ models: await workspace.listModels(provider, url.searchParams.get("refresh") === "1") }); }
           catch (failure) { throw new HttpError(502, failure instanceof Error ? failure.message : "The provider could not list its models."); }
         }

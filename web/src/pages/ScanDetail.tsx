@@ -5,12 +5,14 @@ import { providerLabel, type ProviderRef } from "../../../src/shared/providers";
 import type { FindingRecord, Report } from "../../../src/shared/contracts";
 import {
   ChevronRight,
+  Microchip,
   Play,
   RefreshCw,
   ShieldCheck,
   Square,
   CircleAlert,
 } from "../components/nucleo-icons";
+import { ChangeModelDialog } from "../components/ChangeModelDialog";
 import { ProviderIcon } from "../components/provider-icons";
 import { CopyForAgent } from "../components/CopyForAgent";
 import { openNewScan } from "./NewScanPage";
@@ -391,9 +393,10 @@ export function ScanDetail({
   findingId?: string;
   busy: boolean;
   error: string | null;
-  onAction: (action: "resume" | "cancel") => void;
+  onAction: (action: "resume" | "cancel", override?: { provider: ProviderRef; model: string }) => Promise<string | null>;
   onRefresh: () => Promise<void>;
 }) {
+  const [changing, setChanging] = useState(false);
   const { records, reload, error: findingsError } = useScanFindings(scan);
   // While the scan runs, show only findings the judge has already ruled on;
   // a pending one can still be rejected. A resumed scan keeps its judged
@@ -452,14 +455,24 @@ export function ScanDetail({
             </Button>
           ) : (
             ["failed", "partial", "cancelled"].includes(scan.state) && (
-              <Button
-                className="button"
-                disabled={busy}
-                onClick={() => onAction("resume")}
-              >
-                <Play size={11} />
-                Resume scan
-              </Button>
+              <>
+                <Button
+                  className="button"
+                  disabled={busy}
+                  onClick={() => onAction("resume")}
+                >
+                  <Play size={11} />
+                  Resume scan
+                </Button>
+                <Button
+                  className="button"
+                  disabled={busy}
+                  onClick={() => setChanging(true)}
+                >
+                  <Microchip size={11} />
+                  Change model
+                </Button>
+              </>
             )
           )}
           {scan.state !== "running" && (
@@ -512,6 +525,17 @@ export function ScanDetail({
         </button>
       </nav>
       <ErrorBanner message={error} />
+      {changing && (
+        <ChangeModelDialog
+          scan={scan}
+          busy={busy}
+          onClose={() => setChanging(false)}
+          onResume={async (override) => {
+            const failure = await onAction("resume", override);
+            if (failure) throw new Error(failure);
+          }}
+        />
+      )}
       {scan.paused && scan.state !== "running" && (
         <div className="scan-running-notice" role="status">
           <CircleAlert size={14} aria-hidden="true" />

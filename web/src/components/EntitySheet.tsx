@@ -7,6 +7,7 @@ import { errorMessage, request } from "../api";
 import { routeHash } from "../App";
 import { RunStatus, money, runDuration } from "../pages/pentests/parts";
 import { FindingDetail, isPentestFinding, type InboxFinding } from "./FindingsInbox";
+import { ChangeModelDialog } from "./ChangeModelDialog";
 import { PentestFindingDetail } from "./PentestFindingDetail";
 import { ArrowLeft, ArrowUpRight, X } from "./nucleo-icons";
 import { ErrorBanner, Loading, Status, dateTime } from "./ui";
@@ -121,19 +122,25 @@ function coverage(scan: Report): string | undefined {
 function ScanView({ scanId, scans, onOpen, onChanged }: { scanId: string; scans: Report[]; onOpen: (entry: SheetEntry) => void; onChanged: () => Promise<void> }) {
   const scan = scans.find((item) => item.id === scanId);
   const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!scan) return <SheetMessage>This scan is no longer available.</SheetMessage>;
   const number = [...scans].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id)).findIndex((item) => item.id === scan.id) + 1;
   const findings = scan.state === "running" ? [] : scan.findings.filter((finding) => finding.validation !== "rejected");
   const resumable = (scan.state === "cancelled" || scan.state === "failed" || scan.state === "partial") && scan.execution?.planVersion === 2;
   const warning = coverage(scan);
-  async function act(action: "resume" | "cancel") {
+  async function act(action: "resume" | "cancel", override?: { provider: string; model: string }): Promise<string | null> {
     setBusy(true);
     setError(null);
     try {
-      await request(`/scans/${encodeURIComponent(scanId)}/${action}`, { method: "POST", body: "{}" });
+      await request(`/scans/${encodeURIComponent(scanId)}/${action}`, { method: "POST", body: JSON.stringify(override ?? {}) });
       await onChanged();
-    } catch (failure) { setError(errorMessage(failure)); }
+      return null;
+    } catch (failure) {
+      const message = errorMessage(failure);
+      setError(message);
+      return message;
+    }
     finally { setBusy(false); }
   }
   return (
@@ -142,6 +149,7 @@ function ScanView({ scanId, scans, onOpen, onChanged }: { scanId: string; scans:
         <h2 className="sheet-view-title">Scan #{number} · {scan.project}</h2>
         <div className="sheet-view-actions">
           {scan.state === "running" && <button type="button" className="button" disabled={busy} onClick={() => void act("cancel")}>Stop</button>}
+          {resumable && <button type="button" className="button" disabled={busy} onClick={() => setChanging(true)}>Change model</button>}
           {resumable && <button type="button" className="button primary" disabled={busy} onClick={() => void act("resume")}>Resume</button>}
         </div>
       </div>
@@ -156,6 +164,17 @@ function ScanView({ scanId, scans, onOpen, onChanged }: { scanId: string; scans:
       ]} />
       {warning && <p className="sheet-warning">{warning}</p>}
       <ErrorBanner message={error ?? scan.error ?? null} />
+      {changing && (
+        <ChangeModelDialog
+          scan={scan}
+          busy={busy}
+          onClose={() => setChanging(false)}
+          onResume={async (override) => {
+            const failure = await act("resume", override);
+            if (failure) throw new Error(failure);
+          }}
+        />
+      )}
       <section className="sheet-section">
         <h3>Findings <span className="muted">{findings.length}</span></h3>
         {scan.state === "running" ? <p className="muted">Findings appear when the scan finishes.</p>

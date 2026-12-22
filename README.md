@@ -134,7 +134,7 @@ openhack config set model gpt-6-sol
 openhack config set reasoning high
 ```
 
-Switching the saved provider chooses its default model. A model supplied for an individual scan applies only to that scan. Resumed scans retain their original provider, model, and configuration.
+Switching the saved provider chooses its default model. A model supplied for an individual scan applies only to that scan. A resumed scan keeps its saved provider and model unless you pass `--provider`/`--model` (or choose them from the scan page's **Change model** dialog) to switch it to another model.
 
 ## Dashboard
 

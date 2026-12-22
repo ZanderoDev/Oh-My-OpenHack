@@ -1,0 +1,371 @@
+diff --git a/README.md b/README.md
+index f1f48b4..0db2abe 100644
+--- a/README.md
++++ b/README.md
+@@ -134,7 +134,7 @@ openhack config set model gpt-6-sol
+ openhack config set reasoning high
+ ```
+ 
+-Switching the saved provider chooses its default model. A model supplied for an individual scan applies only to that scan. Resumed scans retain their original provider, model, and configuration.
++Switching the saved provider chooses its default model. A model supplied for an individual scan applies only to that scan. A resumed scan keeps its saved provider and model unless you pass `--provider`/`--model` (or choose them from the scan page's **Change model** dialog) to switch it to another model.
+ 
+ ## Dashboard
+ 
+diff --git a/src/cli/args.ts b/src/cli/args.ts
+index 3d10fad..419f66c 100644
+--- a/src/cli/args.ts
++++ b/src/cli/args.ts
+@@ -38,7 +38,7 @@ const commands: Record<string, { usage: string; description: string; flags: stri
+   scans: { usage: "scans [directory] [--all] [--json]", description: "List scans for the current directory. Supply a path for another project,\nor --all for all projects. Alias: history.", flags: ["all", "json"], min: 0, max: 1 },
+   findings: { usage: "findings [directory] [--all] [--severity LEVEL] [--state STATE] [--json]", description: "List current findings for the current directory, a supplied path, or --all projects.\nSeverity: critical, high, medium, low. State: open, resolved, dismissed.\nAlias: list.", flags: ["all", "severity", "state", "json"], min: 0, max: 1 },
+   show: { usage: "show <scan-id> [--json]", description: "Show a saved scan from any project.", flags: ["json"], min: 1, max: 1 },
+-  resume: { usage: "resume <scan-id> [--steps 1..30] [--fail-on LEVEL] [--json]", description: "Resume unfinished work using its saved project, provider, model and settings.\nThe source snapshot must be unchanged. Ctrl+C saves a checkpoint.", flags: ["steps", "fail-on", "json"], min: 1, max: 1 },
++  resume: { usage: "resume <scan-id> [--steps 1..30] [--openai | --anthropic | --codex | --claude-code | --provider ID] [--model ID] [--fail-on LEVEL] [--json]", description: "Resume unfinished work using its saved project and settings. The source snapshot must be unchanged.\nCtrl+C saves a checkpoint.\n\nProvider and model: pass --provider and --model (or a shortcut like --openai) to switch this\nscan to another model; without them the scan keeps its saved provider and model.\nProvider shortcuts apply only to this scan; they do not change saved settings.", flags: [...providerFlags, "provider", "model", "steps", "fail-on", "json"], min: 1, max: 1 },
+   status: { usage: "status <scan-id:finding-id> <open|resolved|dismissed> [--json]", description: "Update a finding's triage status. Use dashboard status for server status.", flags: ["json"], min: 2, max: 2 },
+   note: { usage: "note <scan-id:finding-id> <text> [--json]", description: "Save a finding note. Quote text containing spaces; use an empty string to clear it.", flags: ["json"], min: 2, max: 2 },
+   providers: { usage: "providers [--json]", description: "Check API-key configuration and existing Codex/Claude Code subscription logins.\nSubscription providers use the installed CLI login without extra configuration.\nAlias: doctor.", flags: ["json"], min: 0, max: 0 },
+diff --git a/src/cli/run.ts b/src/cli/run.ts
+index ae31fe9..39fdd6f 100644
+--- a/src/cli/run.ts
++++ b/src/cli/run.ts
+@@ -92,8 +92,8 @@ export async function runCli(args: string[], injectedWorkspace?: LocalWorkspace)
+     const cancel = () => { stopping = true; progress?.cancel(); if (id) void workspace.cancelScan(id).catch(() => {}); };
+     process.once("SIGINT", cancel); process.once("SIGTERM", cancel);
+     try {
+-      if (command === "resume" && [values.provider, values.model, values.workers, values.reasoning, values.context].some(value => value !== undefined)) throw new Error("Resumed scans keep their saved configuration. Only --steps can be changed.");
+-      const scan = command === "scan" ? await workspace.startScan({path: positionals[1] ?? process.cwd(), ...options}) : await workspace.resumeScan(requireArg(1,"scan ID"), {steps: options.steps});
++      if (command === "resume" && [values.workers, values.reasoning, values.context].some(value => value !== undefined)) throw new Error("Resumed scans keep their saved worker, reasoning and context settings. Use --steps, --provider or --model to change the rest.");
++      const scan = command === "scan" ? await workspace.startScan({path: positionals[1] ?? process.cwd(), ...options}) : await workspace.resumeScan(requireArg(1,"scan ID"), {steps: options.steps, provider: options.provider, model: options.model});
+       id = scan.id;
+       if (stopping) await workspace.cancelScan(id);
+       progress?.attach(scan);
+diff --git a/src/core/workspace.ts b/src/core/workspace.ts
+index c210402..577d3e7 100644
+--- a/src/core/workspace.ts
++++ b/src/core/workspace.ts
+@@ -12,7 +12,7 @@ import { initializeExecution, newReport, scan, ScanControl, type ScanLimits } fr
+ const DEFAULT_SCAN_USD = 50;
+ import { Store, projectStores } from "../harnesses/code-scanning/store";
+ import { stateFor, type Report } from "../harnesses/code-scanning/types";
+-import { settingsSchema, settingsPatchSchema, startScanSchema, triagePatchSchema, type FindingRecord, type Settings, type SettingsView, type StartScanInput, type TriagePatch } from "../shared/contracts";
++import { resumeScanSchema, settingsSchema, settingsPatchSchema, startScanSchema, triagePatchSchema, type FindingRecord, type ResumeScanInput, type Settings, type SettingsView, type StartScanInput, type TriagePatch } from "../shared/contracts";
+ import { readCredentials, effectiveCredentials, saveCredential, removeCredential as deleteSavedCredential, type ApiCredentials, type CredentialProvider } from "./credentials";
+ import { LocalChats } from "./chats";
+ import { LocalPentests, type PentestModel, type PentestsOptions } from "../harnesses/pentest/pentests";
+@@ -421,8 +421,8 @@ export class LocalWorkspace {
+       return structuredClone(report);
+     });
+   }
+-  async resumeScan(id: string, options: {steps?: number} = {}): Promise<Report> {
+-    const valid = z.object({steps: z.number().int().min(1).max(30).optional()}).strict().parse(options);
++  async resumeScan(id: string, options: ResumeScanInput = {}): Promise<Report> {
++    const valid = resumeScanSchema.parse(options);
+     return this.exclusive(async () => {
+       if (this.closing) throw new Error("The scanner is shutting down.");
+       if (this.active.has(id)) throw new Error("This scan is already running.");
+@@ -430,10 +430,21 @@ export class LocalWorkspace {
+       if (await store.isRunning(id)) throw new Error("This scan is running in another process.");
+       if (report.state === "complete") throw new Error("This scan is already complete. Start a new scan to review changes.");
+       if (!report.execution || report.execution.planVersion !== 2) throw new Error("This scan has no resumable checkpoint. Start a new scan.");
+-      const settings = settingsSchema.parse({...await this.getConfiguration(), ...report.execution, provider: report.provider ?? "openai", model: report.model, reasoning: report.execution.reasoning, steps: valid.steps ?? report.execution.steps});
++      const current = await this.getConfiguration();
++      const savedProvider = (report.provider ?? "openai") as ProviderRef;
++      // Without overrides the resume keeps the scan's saved provider, model and settings.
++      const switched = valid.provider !== undefined && valid.provider !== savedProvider;
++      const provider = valid.provider ?? savedProvider;
++      const model = valid.model ?? (switched ? await this.modelFor(provider, current) : report.model);
++      // Reasoning effort belongs to the saved model; drop it when the scan moves to another one.
++      const reasoning = !switched && model === report.model ? report.execution.reasoning : undefined;
++      this.requireModel(provider, model, current);
++      const settings = settingsSchema.parse({...current, ...report.execution, provider, model, reasoning, steps: valid.steps ?? report.execution.steps});
+       const credentials = await readCredentials(this.home);
+       if (this.checkProvider) await requireProvider(settings.provider, credentials, settings.customEndpoints ?? []);
+       const client = this.clientFactory(settings, effectiveCredentials(credentials));
++      report.provider = provider;
++      report.model = model;
+       report.execution.steps = settings.steps;
+       report.state = "running"; report.phase = "Resuming scan"; report.finishedAt = undefined; report.error = undefined; report.paused = undefined;
+       this.launch(report, settings, client, await this.scanLimits(settings));
+diff --git a/src/server/index.ts b/src/server/index.ts
+index fa1c9d1..e8f6dee 100644
+--- a/src/server/index.ts
++++ b/src/server/index.ts
+@@ -8,7 +8,7 @@ import { AccountError, type OpenHackAccount } from "../core/account";
+ import { KeyRejectedError } from "../providers/models";
+ import type { ProviderId, ProviderRef } from "../shared/providers";
+ import { engagementInputSchema, engagementPatchSchema, pentestTriagePatchSchema, type EngagementInput, type EngagementPatch } from "../shared/pentest";
+-import { settingsPatchSchema, startScanSchema, triagePatchSchema } from "../shared/contracts";
++import { resumeScanSchema, settingsPatchSchema, startScanSchema, triagePatchSchema } from "../shared/contracts";
+ import { chatAskSchema } from "../shared/chat";
+ import { dashboardFile } from "./static";
+ import { standalone } from "./embedded";
+@@ -60,7 +60,6 @@ class HttpError extends Error {
+   constructor(readonly status: number, message: string) { super(message); }
+ }
+ 
+-const resumeSchema = z.object({ steps: z.number().int().min(1).max(30).optional() }).strict();
+ const credentialSchema = z.object({ key: z.string().trim().min(1).max(8192).regex(/^[^\s\u0000-\u001f\u007f]+$/) }).strict();
+ const emptyBodySchema = z.object({}).strict();
+ 
+@@ -175,7 +174,7 @@ export function startDashboard(options: DashboardOptions): Bun.Server<void> {
+           if (!action && method === "GET") return json({ scan: await workspace.getScan(id) });
+           if (action && method === "POST") {
+             const input = await body(request);
+-            if (action === "resume") return json({ scan: await workspace.resumeScan(id, resumeSchema.parse(input)) }, 202);
++            if (action === "resume") return json({ scan: await workspace.resumeScan(id, resumeScanSchema.parse(input)) }, 202);
+             z.object({}).strict().parse(input);
+             return json({ scan: await workspace.cancelScan(id) });
+           }
+diff --git a/src/shared/contracts.ts b/src/shared/contracts.ts
+index a0e6d0e..401d1b8 100644
+--- a/src/shared/contracts.ts
++++ b/src/shared/contracts.ts
+@@ -51,6 +51,9 @@ export interface SettingsView extends Settings { home: string; apiKeyConfigured:
+ export const settingsPatchSchema = settingsSchema.partial().extend({reasoning: z.enum(reasoningEfforts).nullable().optional()}).strict();
+ export const startScanSchema = settingsSchema.omit({port: true, models: true, customEndpoints: true, onboarding: true, pentestDefaults: true, updateCheck: true, telemetry: true}).partial().extend({path: z.string().trim().min(1).max(4096)}).strict();
+ export type StartScanInput = z.infer<typeof startScanSchema>;
++/** Resuming may change the provider or model (or both); anything else keeps the scan's saved configuration. */
++export const resumeScanSchema = z.object({steps: z.number().int().min(1).max(30).optional(), provider: providerRefSchema.optional(), model: modelSchema.optional()}).strict();
++export type ResumeScanInput = z.infer<typeof resumeScanSchema>;
+ export const triagePatchSchema = z.object({status: z.enum(["open", "resolved", "dismissed"]).optional(), note: z.string().max(10000).optional()}).strict().refine(value => value.status !== undefined || value.note !== undefined, "Provide status or note.");
+ export type TriagePatch = z.infer<typeof triagePatchSchema>;
+ export interface FindingRecord extends Finding { key: string; scanId: string; project: string; root: string; status: Status; note: string; updatedAt: string }
+diff --git a/tests/harnesses/code-scanning/workspace.test.ts b/tests/harnesses/code-scanning/workspace.test.ts
+index dd09d85..430bea6 100644
+--- a/tests/harnesses/code-scanning/workspace.test.ts
++++ b/tests/harnesses/code-scanning/workspace.test.ts
+@@ -229,3 +229,42 @@ test("a source snapshot failure stays failed even when a previous attempt made p
+   await store.save({ ...report, state: "failed", error: "Source changed since this checkpoint." });
+   expect((await store.latest(started.id)).state).toBe("failed");
+ });
++
++test("resuming can switch the scan's provider or model without starting a new scan", async () => {
++  const { home, project } = await fixture();
++  const launched: { provider: string; model: string }[] = [];
++  const app = new LocalWorkspace({ home, clientFactory: settings => {
++    launched.push({ provider: settings.provider, model: settings.model });
++    return client;
++  } });
++  workspaces.push(app);
++
++  // A cancelled scan keeps its checkpoint, so it can be resumed with a new model.
++  const first = await app.startScan({ path: project, model: "first-model" });
++  await app.cancelScan(first.id);
++  expect((await app.waitForScan(first.id)).state).toBe("cancelled");
++
++  const resumed = await app.resumeScan(first.id, { provider: "anthropic", model: "second-model" });
++  const done = await app.waitForScan(first.id);
++  expect(done.state).toBe("complete");
++  expect(resumed.model).toBe("second-model");
++  expect(resumed.provider).toBe("anthropic");
++  expect((await app.getScan(first.id)).model).toBe("second-model");
++  expect((await app.getScan(first.id)).provider).toBe("anthropic");
++  // The resumed run's agents are created with the switched provider and model.
++  expect(launched.at(-1)).toEqual({ provider: "anthropic", model: "second-model" });
++
++  // A resume without an override keeps the scan's saved provider and model.
++  const second = await app.startScan({ path: project, model: "third-model" });
++  await app.cancelScan(second.id);
++  await app.waitForScan(second.id);
++  await app.resumeScan(second.id);
++  await app.waitForScan(second.id);
++  expect((await app.getScan(second.id)).model).toBe("third-model");
++  expect(launched.at(-1)).toEqual({ provider: "openai", model: "third-model" });
++
++  // Invalid overrides are rejected before anything starts.
++  await app.startScan({ path: project, model: "fourth-model" }).then(scan => app.waitForScan(scan.id));
++  await expect(app.resumeScan(first.id, { provider: "not-a-provider" as never, model: "x" })).rejects.toThrow();
++  await expect(app.resumeScan(first.id, { model: "" })).rejects.toThrow();
++});
+diff --git a/web/src/components/EntitySheet.tsx b/web/src/components/EntitySheet.tsx
+index 21fc6b3..49309e6 100644
+--- a/web/src/components/EntitySheet.tsx
++++ b/web/src/components/EntitySheet.tsx
+@@ -7,6 +7,7 @@ import { errorMessage, request } from "../api";
+ import { routeHash } from "../App";
+ import { RunStatus, money, runDuration } from "../pages/pentests/parts";
+ import { FindingDetail, isPentestFinding, type InboxFinding } from "./FindingsInbox";
++import { ChangeModelDialog } from "./ChangeModelDialog";
+ import { PentestFindingDetail } from "./PentestFindingDetail";
+ import { ArrowLeft, ArrowUpRight, X } from "./nucleo-icons";
+ import { ErrorBanner, Loading, Status, dateTime } from "./ui";
+@@ -121,19 +122,25 @@ function coverage(scan: Report): string | undefined {
+ function ScanView({ scanId, scans, onOpen, onChanged }: { scanId: string; scans: Report[]; onOpen: (entry: SheetEntry) => void; onChanged: () => Promise<void> }) {
+   const scan = scans.find((item) => item.id === scanId);
+   const [busy, setBusy] = useState(false);
++  const [changing, setChanging] = useState(false);
+   const [error, setError] = useState<string | null>(null);
+   if (!scan) return <SheetMessage>This scan is no longer available.</SheetMessage>;
+   const number = [...scans].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id)).findIndex((item) => item.id === scan.id) + 1;
+   const findings = scan.state === "running" ? [] : scan.findings.filter((finding) => finding.validation !== "rejected");
+   const resumable = (scan.state === "cancelled" || scan.state === "failed" || scan.state === "partial") && scan.execution?.planVersion === 2;
+   const warning = coverage(scan);
+-  async function act(action: "resume" | "cancel") {
++  async function act(action: "resume" | "cancel", override?: { provider: string; model: string }): Promise<string | null> {
+     setBusy(true);
+     setError(null);
+     try {
+-      await request(`/scans/${encodeURIComponent(scanId)}/${action}`, { method: "POST", body: "{}" });
++      await request(`/scans/${encodeURIComponent(scanId)}/${action}`, { method: "POST", body: JSON.stringify(override ?? {}) });
+       await onChanged();
+-    } catch (failure) { setError(errorMessage(failure)); }
++      return null;
++    } catch (failure) {
++      const message = errorMessage(failure);
++      setError(message);
++      return message;
++    }
+     finally { setBusy(false); }
+   }
+   return (
+@@ -142,6 +149,7 @@ function ScanView({ scanId, scans, onOpen, onChanged }: { scanId: string; scans:
+         <h2 className="sheet-view-title">Scan #{number} · {scan.project}</h2>
+         <div className="sheet-view-actions">
+           {scan.state === "running" && <button type="button" className="button" disabled={busy} onClick={() => void act("cancel")}>Stop</button>}
++          {resumable && <button type="button" className="button" disabled={busy} onClick={() => setChanging(true)}>Change model</button>}
+           {resumable && <button type="button" className="button primary" disabled={busy} onClick={() => void act("resume")}>Resume</button>}
+         </div>
+       </div>
+@@ -156,6 +164,17 @@ function ScanView({ scanId, scans, onOpen, onChanged }: { scanId: string; scans:
+       ]} />
+       {warning && <p className="sheet-warning">{warning}</p>}
+       <ErrorBanner message={error ?? scan.error ?? null} />
++      {changing && (
++        <ChangeModelDialog
++          scan={scan}
++          busy={busy}
++          onClose={() => setChanging(false)}
++          onResume={async (override) => {
++            const failure = await act("resume", override);
++            if (failure) throw new Error(failure);
++          }}
++        />
++      )}
+       <section className="sheet-section">
+         <h3>Findings <span className="muted">{findings.length}</span></h3>
+         {scan.state === "running" ? <p className="muted">Findings appear when the scan finishes.</p>
+diff --git a/web/src/pages/ScanDetail.tsx b/web/src/pages/ScanDetail.tsx
+index e40797c..72c4e40 100644
+--- a/web/src/pages/ScanDetail.tsx
++++ b/web/src/pages/ScanDetail.tsx
+@@ -5,12 +5,14 @@ import { providerLabel, type ProviderRef } from "../../../src/shared/providers";
+ import type { FindingRecord, Report } from "../../../src/shared/contracts";
+ import {
+   ChevronRight,
++  Microchip,
+   Play,
+   RefreshCw,
+   ShieldCheck,
+   Square,
+   CircleAlert,
+ } from "../components/nucleo-icons";
++import { ChangeModelDialog } from "../components/ChangeModelDialog";
+ import { ProviderIcon } from "../components/provider-icons";
+ import { CopyForAgent } from "../components/CopyForAgent";
+ import { openNewScan } from "./NewScanPage";
+@@ -391,9 +393,10 @@ export function ScanDetail({
+   findingId?: string;
+   busy: boolean;
+   error: string | null;
+-  onAction: (action: "resume" | "cancel") => void;
++  onAction: (action: "resume" | "cancel", override?: { provider: ProviderRef; model: string }) => Promise<string | null>;
+   onRefresh: () => Promise<void>;
+ }) {
++  const [changing, setChanging] = useState(false);
+   const { records, reload, error: findingsError } = useScanFindings(scan);
+   // While the scan runs, show only findings the judge has already ruled on;
+   // a pending one can still be rejected. A resumed scan keeps its judged
+@@ -452,14 +455,24 @@ export function ScanDetail({
+             </Button>
+           ) : (
+             ["failed", "partial", "cancelled"].includes(scan.state) && (
+-              <Button
+-                className="button"
+-                disabled={busy}
+-                onClick={() => onAction("resume")}
+-              >
+-                <Play size={11} />
+-                Resume scan
+-              </Button>
++              <>
++                <Button
++                  className="button"
++                  disabled={busy}
++                  onClick={() => onAction("resume")}
++                >
++                  <Play size={11} />
++                  Resume scan
++                </Button>
++                <Button
++                  className="button"
++                  disabled={busy}
++                  onClick={() => setChanging(true)}
++                >
++                  <Microchip size={11} />
++                  Change model
++                </Button>
++              </>
+             )
+           )}
+           {scan.state !== "running" && (
+@@ -512,6 +525,17 @@ export function ScanDetail({
+         </button>
+       </nav>
+       <ErrorBanner message={error} />
++      {changing && (
++        <ChangeModelDialog
++          scan={scan}
++          busy={busy}
++          onClose={() => setChanging(false)}
++          onResume={async (override) => {
++            const failure = await onAction("resume", override);
++            if (failure) throw new Error(failure);
++          }}
++        />
++      )}
+       {scan.paused && scan.state !== "running" && (
+         <div className="scan-running-notice" role="status">
+           <CircleAlert size={14} aria-hidden="true" />
+diff --git a/web/src/pages/ScansPage.tsx b/web/src/pages/ScansPage.tsx
+index 0f8b644..88dfd6c 100644
+--- a/web/src/pages/ScansPage.tsx
++++ b/web/src/pages/ScansPage.tsx
+@@ -71,21 +71,24 @@ export function ScansPage({
+         .includes(query.toLowerCase()),
+   );
+   const showDetail = !loading && Boolean(selectedId && selected);
+-  async function act(scanAction: "resume" | "cancel") {
+-    if (!selected) return;
++  async function act(scanAction: "resume" | "cancel", override?: { provider: string; model: string }): Promise<string | null> {
++    if (!selected) return "Scan not found.";
+     const signal = action.begin();
+-    if (!signal) return;
++    if (!signal) return null;
+     setBusy(true);
+     setError(null);
+     try {
+       await request(`/scans/${encodeURIComponent(selected.id)}/${scanAction}`, {
+         method: "POST",
+         signal,
+-        body: "{}",
++        body: JSON.stringify(override ?? {}),
+       });
+       if (action.owns(signal)) await refresh();
++      return null;
+     } catch (failure) {
+-      if (action.owns(signal)) setError(errorMessage(failure));
++      const message = errorMessage(failure);
++      if (action.owns(signal)) setError(message);
++      return message;
+     } finally {
+       if (action.owns(signal)) setBusy(false);
+       action.finish(signal);
+@@ -137,7 +140,7 @@ export function ScansPage({
+             scan={selected}
+             busy={busy}
+             error={error}
+-            onAction={(scanAction) => void act(scanAction)}
++            onAction={(scanAction, override) => act(scanAction, override)}
+             number={numbers.get(selected.id)}
+             findingId={findingId}
+             onRefresh={refresh}

@@ -229,3 +229,42 @@ test("a source snapshot failure stays failed even when a previous attempt made p
   await store.save({ ...report, state: "failed", error: "Source changed since this checkpoint." });
   expect((await store.latest(started.id)).state).toBe("failed");
 });
+
+test("resuming can switch the scan's provider or model without starting a new scan", async () => {
+  const { home, project } = await fixture();
+  const launched: { provider: string; model: string }[] = [];
+  const app = new LocalWorkspace({ home, clientFactory: settings => {
+    launched.push({ provider: settings.provider, model: settings.model });
+    return client;
+  } });
+  workspaces.push(app);
+
+  // A cancelled scan keeps its checkpoint, so it can be resumed with a new model.
+  const first = await app.startScan({ path: project, model: "first-model" });
+  await app.cancelScan(first.id);
+  expect((await app.waitForScan(first.id)).state).toBe("cancelled");
+
+  const resumed = await app.resumeScan(first.id, { provider: "anthropic", model: "second-model" });
+  const done = await app.waitForScan(first.id);
+  expect(done.state).toBe("complete");
+  expect(resumed.model).toBe("second-model");
+  expect(resumed.provider).toBe("anthropic");
+  expect((await app.getScan(first.id)).model).toBe("second-model");
+  expect((await app.getScan(first.id)).provider).toBe("anthropic");
+  // The resumed run's agents are created with the switched provider and model.
+  expect(launched.at(-1)).toEqual({ provider: "anthropic", model: "second-model" });
+
+  // A resume without an override keeps the scan's saved provider and model.
+  const second = await app.startScan({ path: project, model: "third-model" });
+  await app.cancelScan(second.id);
+  await app.waitForScan(second.id);
+  await app.resumeScan(second.id);
+  await app.waitForScan(second.id);
+  expect((await app.getScan(second.id)).model).toBe("third-model");
+  expect(launched.at(-1)).toEqual({ provider: "openai", model: "third-model" });
+
+  // Invalid overrides are rejected before anything starts.
+  await app.startScan({ path: project, model: "fourth-model" }).then(scan => app.waitForScan(scan.id));
+  await expect(app.resumeScan(first.id, { provider: "not-a-provider" as never, model: "x" })).rejects.toThrow();
+  await expect(app.resumeScan(first.id, { model: "" })).rejects.toThrow();
+});

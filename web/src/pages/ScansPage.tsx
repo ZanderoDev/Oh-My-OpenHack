@@ -71,21 +71,24 @@ export function ScansPage({
         .includes(query.toLowerCase()),
   );
   const showDetail = !loading && Boolean(selectedId && selected);
-  async function act(scanAction: "resume" | "cancel") {
-    if (!selected) return;
+  async function act(scanAction: "resume" | "cancel", override?: { provider: string; model: string }): Promise<string | null> {
+    if (!selected) return "Scan not found.";
     const signal = action.begin();
-    if (!signal) return;
+    if (!signal) return null;
     setBusy(true);
     setError(null);
     try {
       await request(`/scans/${encodeURIComponent(selected.id)}/${scanAction}`, {
         method: "POST",
         signal,
-        body: "{}",
+        body: JSON.stringify(override ?? {}),
       });
       if (action.owns(signal)) await refresh();
+      return null;
     } catch (failure) {
-      if (action.owns(signal)) setError(errorMessage(failure));
+      const message = errorMessage(failure);
+      if (action.owns(signal)) setError(message);
+      return message;
     } finally {
       if (action.owns(signal)) setBusy(false);
       action.finish(signal);
@@ -137,7 +140,7 @@ export function ScansPage({
             scan={selected}
             busy={busy}
             error={error}
-            onAction={(scanAction) => void act(scanAction)}
+            onAction={(scanAction, override) => act(scanAction, override)}
             number={numbers.get(selected.id)}
             findingId={findingId}
             onRefresh={refresh}

@@ -8,7 +8,7 @@ import { AccountError, type OpenHackAccount } from "../core/account";
 import { KeyRejectedError } from "../providers/models";
 import type { ProviderId, ProviderRef } from "../shared/providers";
 import { engagementInputSchema, engagementPatchSchema, pentestTriagePatchSchema, type EngagementInput, type EngagementPatch } from "../shared/pentest";
-import { settingsPatchSchema, startScanSchema, triagePatchSchema } from "../shared/contracts";
+import { resumeScanSchema, settingsPatchSchema, startScanSchema, triagePatchSchema } from "../shared/contracts";
 import { chatAskSchema } from "../shared/chat";
 import { dashboardFile } from "./static";
 import { standalone } from "./embedded";
@@ -60,7 +60,6 @@ class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-const resumeSchema = z.object({ steps: z.number().int().min(1).max(30).optional() }).strict();
 const credentialSchema = z.object({ key: z.string().trim().min(1).max(8192).regex(/^[^\s\u0000-\u001f\u007f]+$/) }).strict();
 const emptyBodySchema = z.object({}).strict();
 
@@ -175,7 +174,7 @@ export function startDashboard(options: DashboardOptions): Bun.Server<void> {
           if (!action && method === "GET") return json({ scan: await workspace.getScan(id) });
           if (action && method === "POST") {
             const input = await body(request);
-            if (action === "resume") return json({ scan: await workspace.resumeScan(id, resumeSchema.parse(input)) }, 202);
+            if (action === "resume") return json({ scan: await workspace.resumeScan(id, resumeScanSchema.parse(input)) }, 202);
             z.object({}).strict().parse(input);
             return json({ scan: await workspace.cancelScan(id) });
           }

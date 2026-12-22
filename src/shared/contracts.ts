@@ -51,6 +51,9 @@ export interface SettingsView extends Settings { home: string; apiKeyConfigured:
 export const settingsPatchSchema = settingsSchema.partial().extend({reasoning: z.enum(reasoningEfforts).nullable().optional()}).strict();
 export const startScanSchema = settingsSchema.omit({port: true, models: true, customEndpoints: true, onboarding: true, pentestDefaults: true, updateCheck: true, telemetry: true}).partial().extend({path: z.string().trim().min(1).max(4096)}).strict();
 export type StartScanInput = z.infer<typeof startScanSchema>;
+/** Resuming may change the provider or model (or both); anything else keeps the scan's saved configuration. */
+export const resumeScanSchema = z.object({steps: z.number().int().min(1).max(30).optional(), provider: providerRefSchema.optional(), model: modelSchema.optional()}).strict();
+export type ResumeScanInput = z.infer<typeof resumeScanSchema>;
 export const triagePatchSchema = z.object({status: z.enum(["open", "resolved", "dismissed"]).optional(), note: z.string().max(10000).optional()}).strict().refine(value => value.status !== undefined || value.note !== undefined, "Provide status or note.");
 export type TriagePatch = z.infer<typeof triagePatchSchema>;
 export interface FindingRecord extends Finding { key: string; scanId: string; project: string; root: string; status: Status; note: string; updatedAt: string }

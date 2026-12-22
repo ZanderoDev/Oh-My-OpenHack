@@ -12,7 +12,7 @@ import { initializeExecution, newReport, scan, ScanControl, type ScanLimits } fr
 const DEFAULT_SCAN_USD = 50;
 import { Store, projectStores } from "../harnesses/code-scanning/store";
 import { stateFor, type Report } from "../harnesses/code-scanning/types";
-import { settingsSchema, settingsPatchSchema, startScanSchema, triagePatchSchema, type FindingRecord, type Settings, type SettingsView, type StartScanInput, type TriagePatch } from "../shared/contracts";
+import { resumeScanSchema, settingsSchema, settingsPatchSchema, startScanSchema, triagePatchSchema, type FindingRecord, type ResumeScanInput, type Settings, type SettingsView, type StartScanInput, type TriagePatch } from "../shared/contracts";
 import { readCredentials, effectiveCredentials, saveCredential, removeCredential as deleteSavedCredential, type ApiCredentials, type CredentialProvider } from "./credentials";
 import { LocalChats } from "./chats";
 import { LocalPentests, type PentestModel, type PentestsOptions } from "../harnesses/pentest/pentests";
@@ -421,8 +421,8 @@ export class LocalWorkspace {
       return structuredClone(report);
     });
   }
-  async resumeScan(id: string, options: {steps?: number} = {}): Promise<Report> {
-    const valid = z.object({steps: z.number().int().min(1).max(30).optional()}).strict().parse(options);
+  async resumeScan(id: string, options: ResumeScanInput = {}): Promise<Report> {
+    const valid = resumeScanSchema.parse(options);
     return this.exclusive(async () => {
       if (this.closing) throw new Error("The scanner is shutting down.");
       if (this.active.has(id)) throw new Error("This scan is already running.");
@@ -430,10 +430,21 @@ export class LocalWorkspace {
       if (await store.isRunning(id)) throw new Error("This scan is running in another process.");
       if (report.state === "complete") throw new Error("This scan is already complete. Start a new scan to review changes.");
       if (!report.execution || report.execution.planVersion !== 2) throw new Error("This scan has no resumable checkpoint. Start a new scan.");
-      const settings = settingsSchema.parse({...await this.getConfiguration(), ...report.execution, provider: report.provider ?? "openai", model: report.model, reasoning: report.execution.reasoning, steps: valid.steps ?? report.execution.steps});
+      const current = await this.getConfiguration();
+      const savedProvider = (report.provider ?? "openai") as ProviderRef;
+      // Without overrides the resume keeps the scan's saved provider, model and settings.
+      const switched = valid.provider !== undefined && valid.provider !== savedProvider;
+      const provider = valid.provider ?? savedProvider;
+      const model = valid.model ?? (switched ? await this.modelFor(provider, current) : report.model);
+      // Reasoning effort belongs to the saved model; drop it when the scan moves to another one.
+      const reasoning = !switched && model === report.model ? report.execution.reasoning : undefined;
+      this.requireModel(provider, model, current);
+      const settings = settingsSchema.parse({...current, ...report.execution, provider, model, reasoning, steps: valid.steps ?? report.execution.steps});
       const credentials = await readCredentials(this.home);
       if (this.checkProvider) await requireProvider(settings.provider, credentials, settings.customEndpoints ?? []);
       const client = this.clientFactory(settings, effectiveCredentials(credentials));
+      report.provider = provider;
+      report.model = model;
       report.execution.steps = settings.steps;
       report.state = "running"; report.phase = "Resuming scan"; report.finishedAt = undefined; report.error = undefined; report.paused = undefined;
       this.launch(report, settings, client, await this.scanLimits(settings));

@@ -141,3 +141,28 @@ test("background logs cannot overwrite a hard-linked file", async () => {
   await expect(startDashboardBackground(app.workspace, app.port, { entrypoint: "missing.ts", open: false })).rejects.toThrow("without hard links");
   expect(await readFile(protectedPath, "utf8")).toBe("unchanged");
 });
+
+test("a launch grants one tab shutdown permission for its dashboard only", async () => {
+  const { dashboardLaunchUrl } = await import("../src/server/dashboard-launch");
+  const app = await fixture();
+  await runDashboard(app.workspace, app.port, true);
+  managed.push(app);
+  const runtime = JSON.parse(await readFile(app.record, "utf8"));
+  const link = dashboardLaunchUrl(app.url, runtime.token);
+  expect(link).not.toContain(runtime.token);
+  const ticket = new URL(link).hash.slice("#launch=".length);
+  const post = (path: string, data: object, key = "") => fetch(app.url + "/api/dashboard/" + path, {
+    method: "POST", body: JSON.stringify(data),
+    headers: { "Content-Type": "application/json", "X-OpenHack-Client": "dashboard", "X-Dashboard-Key": key },
+  });
+  const response = await post("launch", { ticket });
+  expect(response.status).toBe(200);
+  const { key, instanceId } = await response.json();
+  expect(key).not.toBe(runtime.token);
+  expect((await post("launch", { ticket })).status).toBe(403);
+  expect((await post("shutdown", { instanceId })).status).toBe(403);
+  expect((await post("shutdown", { instanceId: crypto.randomUUID() }, key)).status).toBe(403);
+  expect((await post("shutdown", { instanceId }, key)).status).toBe(202);
+  for (let i = 0; i < 50 && await Bun.file(app.record).exists(); i++) await Bun.sleep(50);
+  expect((await getDashboardStatus(app.workspace, app.port)).state).toBe("stopped");
+}, 30_000);

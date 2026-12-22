@@ -1,3 +1,4 @@
+import { PowerButton } from "./PowerButton";
 import { File, GitHub, IconNavSettings, Monitor, Moon, Sun } from "./nucleo-icons";
 
 const LINKS = [
@@ -78,8 +79,10 @@ export function SidebarLinks({
               </button>
             ))}
           </div>
+          <PowerButton rail={false} />
         </div>
       )}
+      {rail && <PowerButton rail />}
     </>
   );
 }

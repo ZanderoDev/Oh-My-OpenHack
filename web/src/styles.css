@@ -417,6 +417,42 @@ button.sidebar-link {
   height: 34px;
   padding: 0 6px;
 }
+.shutdown-notice {
+  display: grid;
+  min-height: 100vh;
+  place-content: center;
+  text-align: center;
+  gap: 10px;
+}
+.shutdown-notice h1 { font-size: 18px; }
+.shutdown-notice p { color: var(--fg-3); }
+.sidebar-theme .sidebar-power {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--fg-3);
+  background: transparent;
+  cursor: pointer;
+}
+.sidebar-power:is(:hover, :focus-visible) {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-power { transition: color 140ms, background-color 140ms, transform 100ms; }
+  .sidebar-power:active { transform: scale(.92); }
+}
+.dialog-footer .button.power-confirm {
+  background: #bf353b;
+  color: white;
+  border-color: transparent;
+}
+.dialog-footer .button.power-confirm:hover { background: #a72c32; }
 /* Menu surface: radius 14, 6px padding, 36px rows with the icon on the right. */
 .sidebar-menu {
   width: 240px;
@@ -2291,6 +2327,51 @@ button.sidebar-link {
   color: var(--fg);
   box-shadow: var(--shadow-menu);
   outline: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dialog-backdrop[data-open]:has(+ .find-viewport) {
+    animation: find-backdrop-in 130ms ease-out;
+  }
+  .dialog-backdrop[data-closed]:has(+ .find-viewport) {
+    animation: find-backdrop-out 160ms ease-in forwards;
+  }
+  .find[data-closed] {
+    pointer-events: none;
+    animation: find-disassemble 160ms cubic-bezier(.45, .08, .72, .62) forwards;
+  }
+  .find[data-open] {
+    animation: find-assemble 180ms cubic-bezier(.28, .48, .48, 1);
+  }
+}
+@keyframes find-backdrop-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes find-disassemble {
+  from {
+    opacity: 1;
+    mask: url("/find-pixels.svg") repeat-x 0 -40px;
+  }
+  70% { opacity: 1; }
+  to {
+    opacity: 0;
+    mask: url("/find-pixels.svg") repeat-x 0 -688px;
+  }
+}
+@keyframes find-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes find-assemble {
+  from {
+    opacity: .55;
+    mask: url("/find-pixels.svg") repeat-x 0 -688px;
+  }
+  35% { opacity: 1; }
+  to {
+    /* Leave room around the 520px panel for its shadow. */
+    mask: url("/find-pixels.svg") repeat-x 0 -40px;
+  }
 }
 .find-input {
   display: flex;

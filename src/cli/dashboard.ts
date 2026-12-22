@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { LocalWorkspace } from "../core/workspace";
 import { atomicJson, isMissing, privateDirectory, processAlive, processLock, readRegular, regularDirectory } from "../core/files";
+import { dashboardLaunchUrl } from "../server/dashboard-launch";
 import { startDashboard } from "../server";
 import { standalone } from "../server/embedded";
 import { openBrowser } from "./browser";
@@ -100,7 +101,8 @@ export async function openDashboard(workspace: Pick<LocalWorkspace, "home">, por
   const status = await getDashboardStatus(workspace, port);
   if (status.state !== "running" && status.state !== "unmanaged") throw new Error(status.detail ?? "The dashboard is not running.");
   // A machine with no way to open a browser (a server, a minimal Linux) still has a running dashboard.
-  await openBrowser(status.url).catch(() => console.error(`Open ${status.url} in your browser.`));
+  const owner = status.state === "running" ? await readRuntime(workspace.home, port) : undefined;
+  await openBrowser(owner ? dashboardLaunchUrl(status.url, owner.token) : status.url).catch(() => console.error(`Open ${status.url} in your browser.`));
   return status;
 }
 
@@ -180,7 +182,7 @@ export async function runDashboard(workspace: LocalWorkspace, port: number, noOp
     const existing = await getDashboardStatus(workspace, port);
     if (existing.state !== "running" && existing.state !== "unmanaged") throw error;
     console.log(`OpenHack is already running at ${url}`);
-    if (!noOpen) await openBrowser(url).catch(() => console.error(`Open ${url} in your browser.`));
+    if (!noOpen) await openDashboard(workspace, port);
     return undefined;
   }
   process.once("SIGINT", onSignal);
@@ -188,7 +190,7 @@ export async function runDashboard(workspace: LocalWorkspace, port: number, noOp
   // The install or update event, if this version has not been reported. It never delays or fails the dashboard.
   void workspace.getConfiguration().then(settings => reportVersion({ home: workspace.home, setting: settings.telemetry })).catch(() => {});
   console.log(`OpenHack dashboard: ${url}\nData: ${safe(workspace.home)}\nPress Ctrl+C to stop.`);
-  if (!noOpen) await openBrowser(url).catch(() => console.error(`Open ${url} in your browser.`));
+  if (!noOpen) await openDashboard(workspace, port);
   return server;
 }
 

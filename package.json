@@ -5,6 +5,7 @@
   "description": "Local OpenHack source scanning and findings dashboard",
   "type": "module",
   "bin": {
+    "omoph": "./bin/omoph",
     "openhack": "./bin/openhack"
   },
   "files": [

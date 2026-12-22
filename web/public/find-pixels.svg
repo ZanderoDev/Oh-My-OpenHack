@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="1280" viewBox="0 0 128 1280">
+  <!-- The opaque area reveals the menu. The staggered 8px tiles soften its leading edge. -->
+  <path fill="white" d="M0 0H128V600H0Z"/>
+  <g fill="white">
+    <path d="M0 600h128v8H0z M0 608h24v8H0z M32 608h40v8H32z M80 608h8v8h-8z M96 608h32v8H96z
+             M8 616h8v8H8z M24 616h16v8H24z M48 616h8v8h-8z M64 616h16v8H64z M88 616h16v8H88z M112 616h8v8h-8z
+             M0 624h8v8H0z M16 624h8v8h-8z M40 624h8v8h-8z M56 624h8v8h-8z M80 624h8v8h-8z M104 624h16v8h-16z"/>
+    <path opacity=".84" d="M8 632h8v8H8z M32 632h8v8h-8z M64 632h8v8h-8z M96 632h8v8h-8z M120 632h8v8h-8z
+                           M24 640h8v8h-8z M48 640h8v8h-8z M88 640h8v8h-8z M112 640h8v8h-8z"/>
+    <path opacity=".55" d="M0 648h8v8H0z M72 648h8v8h-8z M104 656h8v8h-8z M40 656h8v8h-8z"/>
+    <path opacity=".3" d="M16 664h8v8h-8z M56 672h8v8h-8z M88 664h8v8h-8z"/>
+  </g>
+</svg>

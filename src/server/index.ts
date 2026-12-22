@@ -16,6 +16,7 @@ import { localRequestError, mutationRequestError, securityHeaders } from "./secu
 import { DirectoryListingError, directoryListSchema, listDirectories } from "./directories";
 import { FolderPickerError, pickNativeFolder, type FolderPicker } from "./folder-picker";
 import { openFindingSource, sourceEditors } from "./editors";
+import { acceptLaunch } from "./dashboard-launch";
 import { timingSafeEqual } from "node:crypto";
 import { version } from "../../package.json";
 import type { Updater } from "../core/updates";
@@ -110,6 +111,8 @@ export function startDashboard(options: DashboardOptions): Bun.Server<void> {
   let picking = false;
   const port = options.port ?? 6969;
   let shutdownRequested = false;
+  const usedLaunches = new Map<string, number>();
+  const browserShutdownKey = crypto.randomUUID();
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid dashboard port.");
 
   return Bun.serve<void>({
@@ -141,12 +144,22 @@ export function startDashboard(options: DashboardOptions): Bun.Server<void> {
         }
         // An update ends with a restart, which would stop anything started in the meantime.
         if (options.updater?.busy && method !== "GET" && path !== "/api/shutdown" && !path.startsWith("/api/update")) throw new HttpError(409, "OpenHack is updating. Try again when it has restarted.");
-        if (path === "/api/shutdown") {
+        if (path === "/api/dashboard/launch") {
+          if (method !== "POST") throw new HttpError(405, "Method not allowed.");
+          const { ticket } = z.object({ ticket: z.string().max(160) }).strict().parse(await body(request));
+          const lifecycle = options.lifecycle;
+          if (!lifecycle || !acceptLaunch(ticket, lifecycle.token, usedLaunches)) {
+            throw new HttpError(403, "Reopen the dashboard from its launcher.");
+          }
+          return json({ instanceId: lifecycle.instanceId, key: browserShutdownKey });
+        }
+        if (path === "/api/shutdown" || path === "/api/dashboard/shutdown") {
           if (method !== "POST") throw new HttpError(405, "Method not allowed.");
           const input = z.object({ instanceId: z.string() }).strict().parse(await body(request));
           const lifecycle = options.lifecycle;
-          const supplied = Buffer.from(request.headers.get("x-openhack-token") ?? "");
-          const expected = Buffer.from(lifecycle?.token ?? "");
+          const fromBrowser = path === "/api/dashboard/shutdown";
+          const supplied = Buffer.from(request.headers.get(fromBrowser ? "x-dashboard-key" : "x-openhack-token") ?? "");
+          const expected = Buffer.from(fromBrowser ? browserShutdownKey : lifecycle?.token ?? "");
           if (!lifecycle || input.instanceId !== lifecycle.instanceId || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
             throw new HttpError(403, "This dashboard can only be stopped by its local owner.");
           }

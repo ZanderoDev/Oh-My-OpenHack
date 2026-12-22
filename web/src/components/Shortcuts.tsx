@@ -42,7 +42,7 @@ export function GlobalShortcuts({ onFind }: { onFind: () => void }) {
       const overlay = isInsideOverlay(event.target);
       const mod = isMac ? event.metaKey : event.ctrlKey;
       if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
-        if (overlay) return;
+        if (overlay && !document.querySelector(".find[data-ending-style]")) return;
         event.preventDefault();
         onFind();
         return;

@@ -12,7 +12,17 @@ import { UpdateNotice } from "./components/UpdateNotice";
 // The failure still reaches the caller's fallback; the notice offers a reload instead of forcing one.
 window.addEventListener("vite:preloadError", () => markStale());
 
-createRoot(document.getElementById("root")!).render(
+const root = createRoot(document.getElementById("root")!);
+window.addEventListener("dashboard-shutdown", () => {
+  root.render(
+    <main className="shutdown-notice" role="status">
+      <h1>Shutting down Oh My OpenHack</h1>
+      <p>You can close this tab.</p>
+    </main>,
+  );
+}, { once: true });
+
+root.render(
   <React.StrictMode>
     <ErrorBoundary where="the dashboard">
       <TooltipProvider delay={400}>

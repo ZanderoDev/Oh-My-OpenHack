@@ -1,0 +1,59 @@
+# Changelog
+
+All notable changes to **Oh My OpenHack** are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Oh My OpenHack is a fork of [OpenHack](https://github.com/openhackai/OpenHack).
+The versions below refer to Oh My OpenHack releases, independently of upstream
+OpenHack's version numbers.
+
+## [Unreleased]
+
+### Added
+
+- Custom dashboard backgrounds in Settings, with support for local images and looping video wallpapers.
+- Provider and model selection when resuming an unfinished source scan, without starting a new scan.
+- CLI support for provider and model overrides when resuming a scan.
+- Regression test coverage for resuming scans with a different model.
+
+### Changed
+
+- Animated Settings tabs, panels, and provider icons, with reduced-motion support.
+- Resumed scans retain their saved provider and model unless explicitly overridden. Switching models does not change the global default provider or model.
+- Restored the complete upstream README documentation while retaining the animated Oh My OpenHack dashboard preview.
+
+### Fixed
+
+- Replaced manual model ID entry in the resume dialog with the existing OpenHack model dropdown, preserving the original UI styling.
+- Model choices now follow the selected provider, including configured custom endpoints.
+- Prevented the previous provider's model list from being displayed when switching providers; added loading, empty-list, and error feedback.
+
+### Removed
+
+- Removed the temporary model-switching patch file from the repository.
+
+## [1.0.0] - 2026-12-21
+
+First public Oh My OpenHack UI release, based on upstream OpenHack 2.1.1.
+
+### Added
+
+- Animated aurora background for the dashboard's dark theme.
+- **Arctic Aurora** light theme with mint, ice-blue, and lavender accents.
+- Colored, twinkling pixel stars in the main dashboard area.
+- Animated sidebar icons and circular theme transitions.
+- A 15-second animated dashboard preview and light/dark theme screenshots.
+
+### Changed
+
+- Updated the dashboard branding to **Oh My OpenHack**.
+- Kept the sidebar and History area clear of distracting background effects.
+- Refined the light-theme aurora visibility and pixel-star appearance.
+- Preserved the original OpenHack dashboard layout and core functionality.
+
+### Accessibility
+
+- Added support for system reduced-motion preferences, including a static background and instant theme transitions.
+
+[Unreleased]: https://github.com/ZanderoDev/Oh-My-OpenHack/compare/v1.0.0...main
+[1.0.0]: https://github.com/ZanderoDev/Oh-My-OpenHack/releases/tag/v1.0.0

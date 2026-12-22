@@ -1,4 +1,4 @@
-# Oh My OpenHack · UI v1.0.0
+# Oh My OpenHack
 
 A visual fork of [OpenHack](https://github.com/openhackai/OpenHack) by [ZanderoDev](https://github.com/ZanderoDev). A slow aurora moves across the lower corner of the dashboard. Pixel stars fade near the center so the text stays easy to read.
 
@@ -6,9 +6,53 @@ A visual fork of [OpenHack](https://github.com/openhackai/OpenHack) by [ZanderoD
 
 [Watch the 15-second UI preview](docs/assets/oh-my-openhack.mp4) · [View the light theme](docs/assets/arctic-aurora.png)
 
+## Using the Oh My OpenHack dashboard
+
+From a built checkout, run `./bin/omoph` to open the dashboard in your browser. If you already have `omoph` on your PATH, you can use it from any directory. The default address is **http://127.0.0.1:6969**.
+
+- **Find** opens from the sidebar or with Ctrl+K (⌘K on macOS). Press Enter to select a result or Esc to dismiss the menu.
+- **Appearance** controls sit at the bottom of the sidebar. Choose a theme there and use Settings to select a local image or looping video.
+- **Shut down** the background server with the power button next to the moon icon. Confirm after saving your work. Closing the browser tab leaves the server running. If the button asks you to reopen the dashboard, launch it again from the terminal.
+
+| From the repository root | Action |
+| --- | --- |
+| `./bin/omoph` | Open or reopen the dashboard |
+| `./bin/omoph dashboard status` | Check the background server |
+| `./bin/omoph dashboard stop` | Stop the background server |
+
+### First build and updates
+
+Use the Bun version in [`.bun-version`](.bun-version). For the first build, start in the folder where you want to keep the checkout.
+
+```sh
+git clone https://github.com/ZanderoDev/Oh-My-OpenHack.git
+cd Oh-My-OpenHack
+bun install --frozen-lockfile
+bun run build
+./bin/omoph
+```
+
+To update an existing checkout, finish active work first. Run these commands from the repository root.
+
+```sh
+git pull --ff-only
+bun install --frozen-lockfile
+bun run build
+./bin/omoph dashboard stop
+./bin/omoph
+```
+
+### Where did my wallpaper go?
+
+The browser stores wallpapers in IndexedDB and the theme in local storage. Use the same browser profile, hostname and port to see your saved appearance. The development dashboard on port 5173 and the built dashboard on port 6969 have separate browser storage. To use a video on both, select it in Settings on each dashboard.
+
+See [Development](#development) for hot reload and [CHANGELOG.md](CHANGELOG.md) for fork changes.
+
 ---
 
 # OpenHack
+
+The following sections document upstream OpenHack. Its installer and release updater target the upstream application. For this fork, use the [build and update instructions above](#first-build-and-updates).
 
 <p align="center">
  <a href="https://www.star-history.com/openhackai/openhack">
@@ -281,13 +325,13 @@ Turn it off in Settings → Workspace, with `openhack config set telemetry off`,
 Install the Bun version pinned in `.bun-version`, then:
 
 ```sh
-git clone https://github.com/openhackai/OpenHack.git
-cd OpenHack
+git clone https://github.com/ZanderoDev/Oh-My-OpenHack.git
+cd Oh-My-OpenHack
 bun install --frozen-lockfile
 bun run dev
 ```
 
-The development UI runs at **http://localhost:5173** with hot reload, and its API defaults to port 6969. If an installed dashboard is already using that port:
+Open the development link printed by Bun to use the power button. The UI runs at **http://127.0.0.1:5173** with hot reload. Ctrl+C in the development terminal stops both servers. If the built dashboard already occupies API port 6969, use another API port:
 
 ```sh
 OPENHACK_DEV_API_PORT=6970 bun run dev

@@ -265,6 +265,31 @@ code {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.brand-gold {
+  color: #8c5a18;
+}
+.brand-teal {
+  color: #08786d;
+}
+:root[data-theme="dark"] .brand-gold {
+  color: #e8b763;
+}
+:root[data-theme="dark"] .brand-teal {
+  color: #64d8c4;
+}
+@media (forced-colors: none) {
+  @supports (background-clip: text) {
+    .brand-teal {
+      background-image: linear-gradient(105deg, #486f51, #08786d);
+      background-clip: text;
+      color: transparent;
+    }
+    :root[data-theme="dark"] .brand-teal {
+      background-image: linear-gradient(105deg, #a9d4ae, #64d8c4);
+      color: transparent;
+    }
+  }
+}
 /* Logo: black on light, white on dark. */
 .brand .openhack-logo {
   flex-shrink: 0;

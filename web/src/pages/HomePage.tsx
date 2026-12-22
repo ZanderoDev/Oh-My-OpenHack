@@ -283,7 +283,7 @@ export function HomePage({ scans, findings, chatId, loading, refresh }: { scans:
     <section className="page home-page">
       <div className="home-brand" aria-label="Oh My OpenHack">
         <GroundMark size={16} />
-        <span>Oh My OpenHack</span>
+        <span><span className="brand-teal">Oh My</span>{" "}<span className="brand-gold">OpenHack</span></span>
       </div>
       <div className="home-history">{history}</div>
       <div className="home-center">

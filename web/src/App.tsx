@@ -304,7 +304,7 @@ export function App() {
         <div className="sidebar-header">
           <a href="#/" className="brand" aria-label="Oh My OpenHack home">
             <OpenHackLogo size={15} />
-            <span className="brand-name">Oh My OpenHack</span>
+            <span className="brand-name"><span className="brand-teal">Oh My</span>{" "}<span className="brand-gold">OpenHack</span></span>
           </a>
           {!railForced && (
             <Button

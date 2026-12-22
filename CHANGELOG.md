@@ -11,6 +11,8 @@ OpenHack's version numbers.
 
 ### Added
 
+- Added the `omoph` launcher alongside `openhack` and a sidebar power button with a confirmation dialog for shutting down the local dashboard.
+- Added pixel animations when Find opens and closes. The menu respects the system reduced-motion preference.
 - Custom dashboard backgrounds in Settings, with support for local images and looping video wallpapers.
 - Provider and model selection when resuming an unfinished source scan, without starting a new scan.
 - CLI support for provider and model overrides when resuming a scan.
@@ -18,12 +20,16 @@ OpenHack's version numbers.
 
 ### Changed
 
+- Styled “Oh My” in teal and “OpenHack” in gold across the sidebar, home page and status page in both themes.
+- Updated the README with fork-specific build, update and shutdown instructions and an explanation of browser wallpaper storage.
 - Animated Settings tabs, panels, and provider icons, with reduced-motion support.
 - Resumed scans retain their saved provider and model unless explicitly overridden. Switching models does not change the global default provider or model.
 - Restored the complete upstream README documentation while retaining the animated Oh My OpenHack dashboard preview.
 
 ### Fixed
 
+- Fixed custom provider model lists on the new scan page by accepting URL-encoded provider IDs.
+- Restored keyboard focus when reopening Find during its closing animation.
 - Replaced manual model ID entry in the resume dialog with the existing OpenHack model dropdown, preserving the original UI styling.
 - Model choices now follow the selected provider, including configured custom endpoints.
 - Prevented the previous provider's model list from being displayed when switching providers; added loading, empty-list, and error feedback.

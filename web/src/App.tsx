@@ -373,7 +373,7 @@ export function App() {
       </aside>
       <div className="main-frame">
       <main id="main-content" className="main" tabIndex={-1}>
-        <BackgroundProvider>
+        <BackgroundProvider theme={resolvedTheme}>
         <ErrorBanner message={error} />
         <ErrorBoundary resetKey={`${route.page}/${route.id ?? ""}/${route.sub ?? ""}`} where="this page">
           {route.page === "home" && (

@@ -9,8 +9,11 @@ OpenHack's version numbers.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-23
+
 ### Added
 
+- **Meadow** pairs sunlit grass with a moonlit field and 18 fireflies. Select it once in Settings → Background. It follows the active theme and pauses for reduced motion or a hidden tab.
 - Added the `omoph` launcher alongside `openhack` and a sidebar power button with a confirmation dialog for shutting down the local dashboard.
 - Added pixel animations when Find opens and closes. The menu respects the system reduced-motion preference.
 - Custom dashboard backgrounds in Settings, with support for local images and looping video wallpapers.
@@ -61,5 +64,6 @@ First public Oh My OpenHack UI release, based on upstream OpenHack 2.1.1.
 
 - Added support for system reduced-motion preferences, including a static background and instant theme transitions.
 
-[Unreleased]: https://github.com/ZanderoDev/Oh-My-OpenHack/compare/v1.0.0...main
+[Unreleased]: https://github.com/ZanderoDev/Oh-My-OpenHack/compare/v1.0.1...main
+[1.0.1]: https://github.com/ZanderoDev/Oh-My-OpenHack/releases/tag/v1.0.1
 [1.0.0]: https://github.com/ZanderoDev/Oh-My-OpenHack/releases/tag/v1.0.0

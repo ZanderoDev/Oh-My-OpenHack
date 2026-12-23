@@ -6,6 +6,7 @@ type Library = { items: Wallpaper[]; selected: string };
 const initial: Library = { items: [], selected: "aurora" };
 const presets = [
   { id: "aurora", name: "Aurora" },
+  { id: "meadow", name: "Meadow" },
   { id: "plain", name: "Solid" },
 ];
 
@@ -106,14 +107,16 @@ function useLibrary() {
 
 const BackgroundContext = createContext<ReturnType<typeof useLibrary> | null>(null);
 
-function WallpaperLayer({ item }: { item: Wallpaper }) {
-  const [src, setSrc] = useState("");
+function WallpaperLayer({ item, meadow }: { item?: Wallpaper; meadow?: string }) {
+  const [uploaded, setSrc] = useState("");
+  const src = meadow ? `/meadow-${meadow}.mp4` : uploaded;
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
+    if (!item) return;
     const url = URL.createObjectURL(item.file);
     setSrc(url);
     return () => URL.revokeObjectURL(url);
-  }, [item.file]);
+  }, [item]);
   useEffect(() => {
     const player = video.current;
     if (!player || !src) return;
@@ -131,18 +134,23 @@ function WallpaperLayer({ item }: { item: Wallpaper }) {
     };
   }, [src]);
   if (!src) return null;
-  return item.file.type.startsWith("video/")
+  if (meadow) {
+    return <video className="wallpaper meadow" ref={video} src={src} poster={`/meadow-${meadow}.webp`}
+      muted loop playsInline aria-hidden="true" />;
+  }
+  return item?.file.type.startsWith("video/")
     ? <video className="wallpaper" ref={video} src={src} poster={item.preview} muted loop playsInline aria-hidden="true" />
     : <img className="wallpaper" src={src} alt="" />;
 }
 
-export function BackgroundProvider({ children }: { children: ReactNode }) {
+export function BackgroundProvider({ children, theme }: { children: ReactNode; theme: "light" | "dark" }) {
   const state = useLibrary();
   const { selected, items } = state.data;
   const item = items.find(entry => entry.id === selected);
   return (
     <BackgroundContext.Provider value={state}>
       {item ? <WallpaperLayer key={item.id} item={item} /> :
+        selected === "meadow" ? <WallpaperLayer key={theme} meadow={theme === "light" ? "day" : "night"} /> :
         selected === "plain" ? <div className="wallpaper" aria-hidden="true" /> :
         <div className="pixel-sky" aria-hidden="true"><i /><i /><i /></div>}
       {children}

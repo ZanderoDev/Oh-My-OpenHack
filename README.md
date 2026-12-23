@@ -6,6 +6,14 @@ A visual fork of [OpenHack](https://github.com/openhackai/OpenHack) by [ZanderoD
 
 [Watch the 15-second UI preview](docs/assets/oh-my-openhack.mp4) · [View the light theme](docs/assets/arctic-aurora.png)
 
+## Meadow · UI v1.0.1
+
+Choose **Settings → Background → Meadow**. Light mode shows a breezy meadow. Dark mode brings out the moon and fireflies. Choose System to follow your device. Both scenes are bundled locally and respect reduced motion.
+
+| Light | Dark |
+| --- | --- |
+| ![Sunlit meadow](web/public/meadow-day.webp) | ![Moonlit meadow](web/public/meadow-night.webp) |
+
 ## Using the Oh My OpenHack dashboard
 
 From a built checkout, run `./bin/omoph` to open the dashboard in your browser. If you already have `omoph` on your PATH, you can use it from any directory. The default address is **http://127.0.0.1:6969**.

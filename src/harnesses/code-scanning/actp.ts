@@ -108,7 +108,9 @@ export async function callActpGateway(options: ActpGatewayOptions, tool: ActpToo
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 60_000);
   try {
-    const requestArgs = gatewayArguments(tool, args);
+    let requestArgs: Record<string, unknown>;
+    try { requestArgs = gatewayArguments(tool, args); }
+    catch { return { ok: false, code: "INVALID_PARAMS", error: "Invalid ACTP tool arguments." }; }
     const proc = Bun.spawn([command, ...argv], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: ACTP_ENV, signal: controller.signal });
     const request = {
       jsonrpc: "2.0", id: 1, method: "tools/call",
@@ -136,44 +138,74 @@ export async function callActpGateway(options: ActpGatewayOptions, tool: ActpToo
  */
 export function gatewayArguments(tool: ActpToolName, args: Record<string, unknown>): Record<string, unknown> {
   if (tool === "actp.find") {
-    return { query: String(args.query ?? "*"), detail: String(args.detail ?? "compact"), k: Number(args.k ?? 10) };
+    const query = args.query === undefined ? "*" : args.query;
+    const detail = args.detail === undefined ? "compact" : args.detail;
+    const k = args.k === undefined ? 10 : args.k;
+    return parseActpToolArguments(tool, { query, detail, k });
   }
-  return {
-    plan: String(args.plan ?? ""),
-    ...(String(args.session_handle ?? "").trim() ? { session_handle: String(args.session_handle).trim() } : {}),
-    ...(String(args.approval_id ?? "").trim() ? { approval_id: String(args.approval_id).trim() } : {}),
-  };
+  if (tool !== "actp.run") throw new Error("Invalid ACTP tool request.");
+  const parsed = parseActpToolArguments(tool, {
+    plan: args.plan,
+    session_handle: args.session_handle ?? "",
+    approval_id: args.approval_id ?? "",
+  });
+  const plan = parsed.plan as string;
+  const session = parsed.session_handle as string;
+  const approval = parsed.approval_id as string;
+  if (!plan.trim()) throw new Error("ACTP plan must be non-empty.");
+  // Empty strings are the provider-schema sentinel. Do not silently rewrite
+  // a nonempty session or approval identifier into a different identifier.
+  if (session && (session !== session.trim() || Array.from(session).length > 64)) {
+    throw new Error("Invalid ACTP session handle.");
+  }
+  if (approval && approval !== approval.trim()) throw new Error("Invalid ACTP approval identifier.");
+  return { plan, ...(session ? { session_handle: session } : {}), ...(approval ? { approval_id: approval } : {}) };
 }
 
-/** Reads the JSON-RPC answer of the gateway. Never throws. */
-export function parseGatewayOutput(stdout: string, stderr = ""): ActpCallResponse {
-  const lines = stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+/** Reads one correlated native ACTP JSON-RPC response. Never throws. */
+export function parseGatewayOutput(stdout: string, _stderr = ""): ActpCallResponse {
+  const bad = (error: string): ActpCallResponse => ({ ok: false, code: "ACTP_BAD_RESPONSE", error });
+  const object = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
   let message: Record<string, unknown> | undefined;
-  for (const line of lines) {
-    const start = line.indexOf("{");
-    if (start === -1) continue;
-    try {
-      const value = JSON.parse(line.slice(start));
-      if (value && typeof value === "object" && ("result" in value || "error" in value)) message = value as Record<string, unknown>;
-    } catch { /* skip non-JSON log lines */ }
+  for (const line of stdout.split(/\r?\n/)) {
+    let value: unknown;
+    try { value = JSON.parse(line.trim()); } catch { continue; }
+    // callActpGateway sends exactly one request, with JSON-RPC id 1.
+    if (!object(value) || value.jsonrpc !== "2.0" || value.id !== 1) continue;
+    if (message) return bad("ACTP gateway returned duplicate JSON-RPC responses.");
+    message = value;
   }
-  if (!message) return { ok: false, code: "ACTP_BAD_RESPONSE", error: `ACTP gateway returned no JSON-RPC answer${stderr.trim() ? `: ${stderr.trim().slice(0, 400)}` : "."}` };
-  if (message.error && typeof message.error === "object") {
-    const err = message.error as { code?: unknown; message?: unknown };
-    return { ok: false, code: typeof err.code === "string" ? err.code : "ACTP_ERROR", error: typeof err.message === "string" ? err.message : "ACTP gateway returned an error." };
-  }
-  const result = message.result;
-  if (!result || typeof result !== "object") return { ok: false, code: "ACTP_BAD_RESPONSE", error: "ACTP gateway returned an empty result." };
-  const record = result as Record<string, unknown>;
-  const structured = record.structuredContent;
-  if (structured && typeof structured === "object") {
-    if (record.isError === true) {
-      const body = structured as Record<string, unknown>;
-      return { ok: false, code: typeof body.code === "string" ? body.code : "ACTP_TOOL_ERROR", error: typeof body.error === "string" ? body.error : typeof body.code === "string" ? body.code : "ACTP gateway reported an error.", result: structured };
+  if (!message) return bad("ACTP gateway returned no matching JSON-RPC answer.");
+  const hasResult = Object.hasOwn(message, "result"), hasError = Object.hasOwn(message, "error");
+  if (hasResult === hasError) return bad("ACTP gateway returned an invalid JSON-RPC envelope.");
+  if (hasError) {
+    const err = message.error;
+    if (!object(err) || !Number.isInteger(err.code) || typeof err.message !== "string") {
+      return bad("ACTP gateway returned an invalid JSON-RPC error.");
     }
-    return { ok: true, result: structured };
+    return { ok: false, code: "ACTP_ERROR", error: err.message, result: { rpcCode: err.code } };
   }
-  return { ok: record.isError !== true, result };
+  const record = message.result;
+  if (!object(record) || typeof record.isError !== "boolean") return bad("ACTP gateway returned an invalid tool result.");
+  let body = object(record.structuredContent) ? record.structuredContent : undefined;
+  // ACTPError and an empty plan may return only content[].text, without structuredContent.
+  if (record.isError && !body && Array.isArray(record.content)) {
+    for (const item of record.content) {
+      if (!object(item) || item.type !== "text" || typeof item.text !== "string") continue;
+      try {
+        const decoded: unknown = JSON.parse(item.text);
+        if (object(decoded) && decoded.ok === false) { body = decoded; break; }
+      } catch { /* not a native ACTP error object */ }
+    }
+  }
+  if (record.isError || body?.ok === false) {
+    const code = typeof body?.code === "string" ? body.code : "ACTP_TOOL_ERROR";
+    const error = typeof body?.error === "string" ? body.error : code;
+    return { ok: false, code, error, ...(body ? { result: body } : {}) };
+  }
+  if (!body) return bad("ACTP gateway returned no structured native result.");
+  return { ok: true, result: body };
 }
 
 /** A readable one-line summary of a gateway result for the model. */

@@ -84,12 +84,35 @@ describe("ACTP gateway toolset", () => {
     expect(toolError.code).toBe("COMPILE_ERROR");
     expect(toolError.error).toBe("boom");
     const rpcError = parseGatewayOutput('{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"Parse error."}}');
-    expect(rpcError).toEqual({ ok: false, code: "ACTP_ERROR", error: "Parse error." });
+    expect(rpcError).toEqual({ ok: false, code: "ACTP_ERROR", error: "Parse error.", result: { rpcCode: -32600 } });
     const empty = parseGatewayOutput("not json at all");
     expect(empty.ok).toBe(false);
     expect(empty.code).toBe("ACTP_BAD_RESPONSE");
-    const noisy = parseGatewayOutput('log line\n{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"ok":true}}}\nmore');
+    const noisy = parseGatewayOutput('log line\n{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"ok":true},"isError":false}}\nmore');
     expect(noisy).toEqual({ ok: true, result: { ok: true } });
+  });
+
+  test("preserves native content-only errors and rejects invalid response envelopes", () => {
+    const reply = (result: unknown, id = 1) => JSON.stringify({ jsonrpc: "2.0", id, result });
+    const body = { ok: false, code: "INVALID_PARAMS", error: "Invalid discovery parameters." };
+    expect(parseGatewayOutput(reply({ content: [{ type: "text", text: JSON.stringify(body) }], isError: true })))
+      .toEqual({ ok: false, code: body.code, error: body.error, result: body });
+    expect(parseGatewayOutput(reply({ structuredContent: body, isError: false })).ok).toBe(false);
+    const valid = reply({ structuredContent: { ok: true, val: 2 }, isError: false });
+    expect(parseGatewayOutput(reply({ structuredContent: { ok: true }, isError: false }, 2)).code).toBe("ACTP_BAD_RESPONSE");
+    expect(parseGatewayOutput(valid + "\n" + valid).code).toBe("ACTP_BAD_RESPONSE");
+    expect(parseGatewayOutput(reply({ structuredContent: { ok: true } })).code).toBe("ACTP_BAD_RESPONSE");
+    expect(parseGatewayOutput(reply({ isError: false })).code).toBe("ACTP_BAD_RESPONSE");
+  });
+
+  test("gateway arguments reject coercion and identity rewriting", () => {
+    expect(() => gatewayArguments("actp.find", { query: "*", k: "5" })).toThrow();
+    expect(() => gatewayArguments("actp.find", { query: null })).toThrow();
+    expect(() => gatewayArguments("actp.run", { plan: " " })).toThrow();
+    expect(() => gatewayArguments("actp.run", { plan: "return 1", session_handle: " session " })).toThrow();
+    expect(() => gatewayArguments("actp.run", { plan: "return 1", session_handle: "x".repeat(65) })).toThrow();
+    expect(() => gatewayArguments("actp.run", { plan: "return 1", approval_id: " apr_123 " })).toThrow();
+    expect(gatewayArguments("actp.find", {})).toEqual({ query: "*", detail: "compact", k: 10 });
   });
 
   test("summarizes find and run results", () => {

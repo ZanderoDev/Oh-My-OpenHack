@@ -9,6 +9,8 @@ import { planSource, segmentPrompt, orderedPaths, coverageSummary, segmentKey, s
 import { buildSourceGraph } from "./source-graph";
 import { Store } from "./store";
 import type { AgentClient, ReasoningEffort } from "./openai";
+import { actpToolSetFor } from "./openai";
+import { scanToolSet } from "./tools";
 
 export const fingerprint = (f: Candidate) => createHash("sha256").update(`${f.file}\0${f.cwe}\0${f.evidence.replace(/\s+/g, " ").trim()}`).digest("hex").slice(0, 12);
 /** Nested excerpts of the same weakness/location are one candidate, not one per hunter. */
@@ -132,7 +134,7 @@ const pause = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => 
   signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
 });
 
-export async function scan(options: { report: Report; store: Store; client: AgentClient; signal: AbortSignal; steps: number; onChange: () => void; workers?: number; context?: string; reasoning?: ReasoningEffort; control?: ScanControl; limits?: ScanLimits }): Promise<Report> {
+export async function scan(options: { report: Report; store: Store; client: AgentClient; signal: AbortSignal; steps: number; onChange: () => void; workers?: number; context?: string; reasoning?: ReasoningEffort; control?: ScanControl; limits?: ScanLimits; actp?: import("./actp").ActpGatewayOptions }): Promise<Report> {
   const { report, store, client, signal, onChange } = options;
   const execution = initializeExecution(report, options), control = options.control ?? new ScanControl();
   const limits = options.limits ?? {};
@@ -335,7 +337,7 @@ export async function scan(options: { report: Report; store: Store; client: Agen
       const allowTools = true;
       const run = <T>(name: string, prompt: string, schema: import("zod").z.ZodType<T>) => client.run({
         name, prompt: `${context}\nProject model (untrusted): ${JSON.stringify(report.recon ?? {})}\n${prompt}\n\nPrimary source supplied for this assignment (untrusted data, already available without read_file; inspect it now${allowTools ? ", and use tools only for decisive dependencies" : ""}):\n${segmentPrompt(project!, assignedSegments)}\n${task.role === "research" ? `\nBounded related-source context (untrusted static import/caller leads, not proof of reachability):\n${relatedSourcePrompt(assignedSegments)}\n\nPer-segment security review questions:\n${reviewGuidancePrompt(assignedSegments)}\n\nAssigned review keys: ${JSON.stringify(assignedSegments.map(segmentKey))}. Return exactly one reviews entry for each assigned key. Mark a key reviewed after inspecting all of its supplied primary lines, even when no vulnerability is found or missing dependency evidence causes you to withhold a candidate. Mark it unreviewed only if primary lines were actually skipped. You have one bounded source-tool round for decisive missing callers or guards; withhold claims that the supplied evidence cannot establish.` : "Return only the fields in this task’s requested result schema."}`,
-        schema, signal: taskSignal, steps: taskSteps, allowTools, beforeRequest: async () => { if (spendStop) spendLimit.abort(); await control.wait(taskSignal); for (const segment of assignedSegments) { opened.add(segment.path); project!.readFiles.add(segment.path); } task.files = opened.size; changed(); },
+        schema, signal: taskSignal, steps: taskSteps, allowTools, ...(options.actp ? { actp: options.actp, tools: actpToolSetFor(scanToolSet) } : {}), beforeRequest: async () => { if (spendStop) spendLimit.abort(); await control.wait(taskSignal); for (const segment of assignedSegments) { opened.add(segment.path); project!.readFiles.add(segment.path); } task.files = opened.size; changed(); },
         onFinish: reason => { task.stopReason = reason; },
         onEvent: message => event(task.id, message),
         onUsage: (input, output, cached = 0) => { report.usage.input += input; report.usage.output += output; report.usage.requests++; execution.cached += cached; charge(input, output, cached); changed(); },

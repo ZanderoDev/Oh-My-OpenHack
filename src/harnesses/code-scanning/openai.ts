@@ -2,13 +2,57 @@ import { z } from "zod";
 import { systemPrompt } from "./prompts";
 
 import { scanTools, scanToolSet, type ToolSet } from "./tools";
+import { actpToolSet, callActpGateway, type ActpGatewayOptions } from "./actp";
 import { MAX_COMPLETION_BYTES, readJsonLimited } from "../../providers/bounded-json";
 const tools = scanTools.map(tool => ({type: "function", strict: true, ...tool}));
+
+/** True for the ACTP kernel primitive names. */
+export function isActpTool(name: string): boolean {
+  return name === "actp.find" || name === "actp.run";
+}
+
+/**
+ * The tool set an agent gets when ACTP is enabled: the ACTP kernel primitives,
+ * plus the extra tools (such as the scan's source tools) when provided.
+ * A model calling `actp.find` / `actp.run` goes through the local gateway,
+ * and any other call goes through `onTool` as before.
+ */
+export function actpToolSetFor(extra?: ToolSet): ToolSet {
+  if (!extra) return actpToolSet;
+  const extraNames = new Set(extra.definitions.map(tool => tool.name));
+  const definitions = [...actpToolSet.definitions.filter(tool => !extraNames.has(tool.name)), ...extra.definitions];
+  const parse = (name: string, input: unknown): Record<string, unknown> => {
+    if (isActpTool(name)) return actpToolSet.parse(name, input);
+    return extra.parse(name, input);
+  };
+  return {
+    definitions,
+    // The union accepts either tool's calls; parse() enforces the exact schema.
+    callSchema: z.union([actpToolSet.callSchema, extra.callSchema]) as unknown as ToolSet["callSchema"],
+    argumentSchema: name => isActpTool(name) ? actpToolSet.argumentSchema(name) : extra.argumentSchema(name),
+    parse,
+  };
+}
+
+/** Runs an ACTP kernel primitive against the local gateway. Never throws. */
+export async function runActpTool(actp: ActpGatewayOptions, name: string, args: Record<string, unknown>): Promise<unknown> {
+  const response = await callActpGateway(actp, name as "actp.find" | "actp.run", args);
+  return response.ok ? response.result ?? null : { error: response.error ?? "ACTP gateway call failed.", code: response.code ?? "ACTP_ERROR" };
+}
+
 export interface AgentOptions<T> {
   name: string; prompt: string; schema: z.ZodType<T>; signal: AbortSignal; steps: number;
   allowTools?: boolean;
   /** The tools the agent may call; the scan's read-only source tools when omitted. */
   tools?: ToolSet;
+  /**
+   * Route the model's tool calls through the local ACTP gateway
+   * (`actp.find` / `actp.run`) so intermediate results stay in the broker's
+   * Capability CAS instead of the conversation. When set, the model sees the
+   * ACTP kernel primitives (plus any extra tools in `tools`) and each gateway
+   * call is traced through `onEvent`.
+   */
+  actp?: ActpGatewayOptions;
   /**
    * A non-scan agent's system prompt (the Home chat). Replaces the scan
    * reviewer prompt and its source-review framing; scans leave it unset.
@@ -105,7 +149,7 @@ export class OpenAIClient implements AgentClient {
   async run<T>(options: AgentOptions<T>): Promise<T> {
     const allowTools = options.allowTools !== false;
     const toolSet = options.tools ?? scanToolSet;
-    const definitions = options.tools ? options.tools.definitions.map(tool => ({type: "function", strict: true, ...tool})) : tools;
+    const definitions = options.actp ? actpToolSetFor(toolSet).definitions.map(tool => ({type: "function", strict: true, ...tool})) : options.tools ? options.tools.definitions.map(tool => ({type: "function", strict: true, ...tool})) : tools;
     const custom = options.system ? agentFraming(options.steps, allowTools, !!options.textResult) : undefined;
     const input: unknown[] = [{ role: "user", content: custom ? `${options.prompt}\n\n${custom.intro}` : `${options.prompt}\n\n${allowTools ? `Coordinator budget: at most ${options.steps} tool rounds.` : "No source tools are available for this pass; use only the supplied snapshot evidence."} Focus on your assigned role and source objectives. Return the requested JSON as soon as the review is finished; do not keep exploring unrelated code. If evidence is missing, explicitly mark it unreviewed or uncertain rather than claiming completion.` }];
     for (let step = 0; step <= options.steps; step++) {
@@ -134,15 +178,16 @@ export class OpenAIClient implements AgentClient {
         if (step === options.steps) { options.onFinish?.("tool_limit"); throw new Error("Agent exceeded its tool budget."); }
         if (calls.length > 8) throw new Error("Agent requested too many tools in one step.");
         const ids = new Set<string>();
+        const callSet = options.actp ? actpToolSetFor(toolSet) : toolSet;
         for (const call of calls) {
           options.signal.throwIfAborted();
           if (typeof call.call_id !== "string" || !call.call_id || ids.has(call.call_id)) throw new Error(`${this.label} returned an invalid tool call; this pass is incomplete.`);
           ids.add(call.call_id);
           let result: unknown;
           try {
-            const args = toolSet.parse(call.name ?? "", JSON.parse(call.arguments ?? "{}"));
-            result = await options.onTool(call.name ?? "", args);
-          } catch (error) { result = { error: options.tools && error instanceof Error ? error.message : "Invalid tool arguments or unavailable source" }; }
+            const args = callSet.parse(call.name ?? "", JSON.parse(call.arguments ?? "{}"));
+            result = options.actp && isActpTool(call.name ?? "") ? await runActpTool(options.actp, call.name ?? "", args) : await options.onTool(call.name ?? "", args);
+          } catch (error) { result = { error: options.tools || options.actp ? (error instanceof Error ? error.message : "Invalid tool arguments") : "Invalid tool arguments or unavailable source" }; }
           options.signal.throwIfAborted();
           input.push({ type: "function_call_output", call_id: call.call_id, output: JSON.stringify(result ?? null) });
         }

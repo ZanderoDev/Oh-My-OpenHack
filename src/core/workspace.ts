@@ -467,7 +467,7 @@ export class LocalWorkspace {
     const store = new Store(report.root, this.home);
     const entry: ActiveScan = {report, abort, control, done: Promise.resolve(report)};
     this.active.set(report.id, entry);
-    entry.done = scan({report, store, client, signal: abort.signal, control, ...settings, limits, onChange() {}})
+    entry.done = scan({report, store, client, signal: abort.signal, control, ...settings, ...(settings.actp?.enabled ? {actp: {command: settings.actp.command, home: settings.actp.home}} : {actp: undefined}), limits, onChange() {}})
       .catch(error => {
         // Lock acquisition can fail before the scanner's own error handler. Never overwrite another owner's report.
         report.state = "failed"; report.phase = "Scan could not start";

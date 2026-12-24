@@ -35,6 +35,18 @@ export const settingsSchema = z.object({
   /** Whether the anonymous install and update event is sent. Unset means yes. */
   telemetry: z.boolean().optional(),
   /**
+   * Route tool calling through the local ACTP gateway (`actp.find` /
+   * `actp.run`) so intermediate results stay in the broker's Capability CAS
+   * instead of the conversation. Off unless enabled here.
+   */
+  actp: z.object({
+    enabled: z.boolean().optional(),
+    /** Command used to start the gateway; unset uses `actp` on PATH. */
+    command: z.string().trim().max(500).optional(),
+    /** Folder holding `.actp` state; unset uses the user's home directory. */
+    home: z.string().trim().max(4096).optional(),
+  }).strict().optional(),
+  /**
    * First-run setup, kept with the workspace so it resumes after a reload and
    * shows only once. `done` is set when the first scan starts or setup is skipped.
    */
@@ -49,7 +61,7 @@ export const settingsSchema = z.object({
 export type Settings = z.infer<typeof settingsSchema>;
 export interface SettingsView extends Settings { home: string; apiKeyConfigured: boolean; providers: ProviderStatus[] }
 export const settingsPatchSchema = settingsSchema.partial().extend({reasoning: z.enum(reasoningEfforts).nullable().optional()}).strict();
-export const startScanSchema = settingsSchema.omit({port: true, models: true, customEndpoints: true, onboarding: true, pentestDefaults: true, updateCheck: true, telemetry: true}).partial().extend({path: z.string().trim().min(1).max(4096)}).strict();
+export const startScanSchema = settingsSchema.omit({port: true, models: true, customEndpoints: true, onboarding: true, pentestDefaults: true, updateCheck: true, telemetry: true, actp: true}).partial().extend({path: z.string().trim().min(1).max(4096)}).strict();
 export type StartScanInput = z.infer<typeof startScanSchema>;
 /** Resuming may change the provider or model (or both); anything else keeps the scan's saved configuration. */
 export const resumeScanSchema = z.object({steps: z.number().int().min(1).max(30).optional(), provider: providerRefSchema.optional(), model: modelSchema.optional()}).strict();

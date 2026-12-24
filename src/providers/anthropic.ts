@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AgentClient, AgentOptions, ReasoningEffort } from "../harnesses/code-scanning/openai";
+import { actpToolSetFor, isActpTool, runActpTool, type AgentClient, type AgentOptions, type ReasoningEffort } from "../harnesses/code-scanning/openai";
 import { systemPrompt } from "../harnesses/code-scanning/prompts";
 import { scanToolSet } from "../harnesses/code-scanning/tools";
 import { agentFraming } from "../harnesses/code-scanning/openai";
@@ -105,6 +105,7 @@ export class AnthropicClient implements AgentClient {
   async run<T>(options: AgentOptions<T>): Promise<T> {
     const allowTools = options.allowTools !== false;
     const toolSet = options.tools ?? scanToolSet;
+    const callSet = options.actp ? actpToolSetFor(toolSet) : toolSet;
     const custom = options.system ? agentFraming(options.steps, allowTools, !!options.textResult) : undefined;
     const messages: Message[] = [{ role: "user", content: custom ? `${options.prompt}\n\n${custom.intro}` : `${options.prompt}\n\n${allowTools ? `Coordinator budget: at most ${options.steps} tool rounds.` : "No source tools are available for this pass; use only the supplied snapshot evidence."} Focus on your assigned role and source objectives. Return the requested JSON as soon as the review is finished. If evidence is missing, explicitly mark it unreviewed or uncertain rather than claiming completion.` }];
     const schema = anthropicOutputSchema(z.toJSONSchema(options.schema));
@@ -117,7 +118,7 @@ export class AnthropicClient implements AgentClient {
       const response = await this.post({
         model: this.model, system: options.system ?? systemPrompt, messages, max_tokens: 10000,
         ...(allowTools ? {
-          tools: toolSet.definitions.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.parameters, strict: true })),
+          tools: callSet.definitions.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.parameters, strict: true })),
           tool_choice: step === options.steps ? { type: "none" } : { type: "auto", disable_parallel_tool_use: true },
         } : {}),
         ...(options.textResult
@@ -145,9 +146,9 @@ export class AnthropicClient implements AgentClient {
           ids.add(call.id);
           let result: unknown, failed = false;
           try {
-            const args = toolSet.parse(call.name, call.input);
-            result = await options.onTool(call.name, args);
-          } catch (error) { result = { error: options.tools && error instanceof Error ? error.message : "Invalid tool arguments or unavailable source" }; failed = true; }
+            const args = callSet.parse(call.name, call.input);
+            result = options.actp && isActpTool(call.name) ? await runActpTool(options.actp, call.name, args) : await options.onTool(call.name, args);
+          } catch (error) { result = { error: options.tools || options.actp ? (error instanceof Error ? error.message : "Invalid tool arguments") : "Invalid tool arguments or unavailable source" }; failed = true; }
           options.signal.throwIfAborted();
           results.push({ type: "tool_result", tool_use_id: call.id, content: JSON.stringify(result ?? null), ...(failed ? { is_error: true } : {}) });
         }

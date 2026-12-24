@@ -3,6 +3,8 @@ import { readdir, realpath, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import type { AgentClient } from "../harnesses/code-scanning/openai";
+import { actpToolSetFor, isActpTool, runActpTool } from "../harnesses/code-scanning/openai";
+import type { ActpGatewayOptions } from "../harnesses/code-scanning/actp";
 import { inventory, useTool } from "../harnesses/code-scanning/project";
 import { buildSourceGraph } from "../harnesses/code-scanning/source-graph";
 import { chatAskSchema, chatDecisionSchema, chatSchema, type Chat, type ChatAction, type ChatAsk, type ChatMessage, type ChatSummary } from "../shared/chat";
@@ -230,10 +232,12 @@ export class LocalChats {
       }
       run.signal.throwIfAborted();
       const actions = this.deps.actions;
+      const actp: ActpGatewayOptions | undefined = run.settings.actp?.enabled ? { command: run.settings.actp.command, home: run.settings.actp.home } : undefined;
       const result = await run.client.run({
         name: "OpenHack chat",
         system: CHAT_SYSTEM,
-        tools: chatToolSet(!!project),
+        tools: actp ? actpToolSetFor(chatToolSet(!!project)) : chatToolSet(!!project),
+        ...(actp ? { actp } : {}),
         prompt: chatPrompt({ root: run.root, scope, overview, files: project ? [...project.files.keys()] : [], history: run.history, question: run.question }),
         schema: answerSchema,
         // API providers return the Markdown answer as text; the CLIs keep their JSON envelope.
@@ -241,6 +245,11 @@ export class LocalChats {
         signal: run.signal,
         steps: Math.max(run.settings.steps, 12),
         onTool: (name, args) => {
+          // ACTP kernel primitives go through the local gateway when ACTP is enabled.
+          if (actp && isActpTool(name)) {
+            step(`${name} · ${typeof args.plan === "string" ? args.plan.slice(0, 120) : String(args.query ?? "")}`);
+            return runActpTool(actp, name, args);
+          }
           // Source tools answer synchronously from the selected project's snapshot.
           if (isSourceTool(name)) {
             if (!project || !graph) return { error: "No project is selected, so source is unavailable. Answer from the dashboard tools, or ask the user to pick a project in the composer." };

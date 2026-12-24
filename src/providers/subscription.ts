@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import type { AgentClient, AgentOptions, ReasoningEffort } from "../harnesses/code-scanning/openai";
+import { actpToolSetFor, runActpTool } from "../harnesses/code-scanning/openai";
 import { systemPrompt } from "../harnesses/code-scanning/prompts";
 import { scanTools, scanToolSet } from "../harnesses/code-scanning/tools";
 import { createEnvelopeSchema, inspectEvent, parseAnswer, parseToolArguments, createClaudeProtocolMonitor, ClaudeSourceRequest, ClaudeSourceCorrection, type Envelope } from "./cli-protocol";
@@ -66,8 +67,9 @@ abstract class SubscriptionClient implements AgentClient {
     const directory = await mkdtemp(join(tmpdir(), "openhack-subscription-"));
     try {
       const toolSet = options.tools ?? scanToolSet;
+      const callSet = options.actp ? actpToolSetFor(toolSet) : toolSet;
       const custom = !!options.system;
-      const taskEnvelope = createEnvelopeSchema(options.schema, toolSet);
+      const taskEnvelope = createEnvelopeSchema(options.schema, callSet);
       const jsonSchema = z.toJSONSchema(taskEnvelope, {
         target: "draft-7",
         override({zodSchema, jsonSchema}) {
@@ -81,7 +83,7 @@ abstract class SubscriptionClient implements AgentClient {
       });
       const schema = JSON.stringify(this.provider === "claude" ? anthropicOutputSchema(jsonSchema) : jsonSchema);
       const schemaFile = join(directory, "response.schema.json"), instructionsFile = join(directory, "instructions.txt");
-      const toolNames = toolSet.definitions.map(tool => tool.name).join(", ");
+      const toolNames = callSet.definitions.map(tool => tool.name).join(", ");
       const executionRules = custom
         ? !allowTools ? "No tools are available for this turn."
           : this.provider === "claude"
@@ -94,7 +96,7 @@ abstract class SubscriptionClient implements AgentClient {
         : "Do not use any native CLI tools.";
       const sourceProtocol = custom
         ? allowTools
-          ? `Call a tool with {"response":{"kind":"tools","toolCalls":[{"name":"<tool name>","args":{}}]}}, giving args every required field. Never encode args as a JSON string. Available tools: ${JSON.stringify(toolSet.definitions)}${this.provider === "claude" ? "\nIn every round, submit your response with StructuredOutput; never call a tool name as a native tool." : ""}`
+          ? `Call a tool with {"response":{"kind":"tools","toolCalls":[{"name":"<tool name>","args":{}}]}}, giving args every required field. Never encode args as a JSON string. Available tools: ${JSON.stringify(callSet.definitions)}${this.provider === "claude" ? "\nIn every round, submit your response with StructuredOutput; never call a tool name as a native tool." : ""}`
           : "No tool calls are available for this turn. Return a result."
         : allowTools
         ? `Request source with {"response":{"kind":"tools","toolCalls":[{"name":"read_file","args":{"path":"src/app.ts","start":1}}]}}. Each tool request needs a name and typed args object with every required field. Never encode args as a JSON string. Available read-only source tools: ${JSON.stringify(scanTools)}${this.provider === "claude" ? "\nIn every round, submit your response with StructuredOutput. When requesting read_file or another source operation, put the request in that StructuredOutput payload under response.kind=tools; never call the source operation as a native tool." : ""}`
@@ -115,12 +117,12 @@ abstract class SubscriptionClient implements AgentClient {
         if (Buffer.byteLength(prompt) > 8 * 1024 * 1024) throw new Error("Subscription scan context exceeded its limit; this pass is incomplete.");
         let envelope: Envelope<T>;
         try {
-          const onStdoutLine = this.provider === "claude" ? createClaudeProtocolMonitor(toolSet) : (line: string) => inspectEvent(this.provider, line);
+          const onStdoutLine = this.provider === "claude" ? createClaudeProtocolMonitor(callSet) : (line: string) => inspectEvent(this.provider, line);
           const result = await this.runner({command: this.provider, args: this.args(schemaFile, schema, instructionsFile, readiness, instructions), cwd: directory, input: prompt, env: subscriptionEnvironment(), signal: options.signal, timeoutMs: this.options.timeoutMs, onStdoutLine});
           if (result.exitCode !== 0 && /unexpected argument|unrecognized option|unknown (?:option|feature)|invalid value.*(?:flag|argument)/i.test(result.stderr)) throw new Error(`Update the official ${this.provider === "codex" ? "Codex" : "Claude Code"} CLI: required scanner isolation flags are unsupported.`);
           if (result.exitCode !== 0) throw new Error(`${this.provider === "codex" ? "Codex" : "Claude Code"} exited before completing the request. Check subscription access and model availability.`);
           options.signal.throwIfAborted();
-          envelope = parseAnswer(this.provider, result.stdout, options.schema, options.onUsage, toolSet).envelope;
+          envelope = parseAnswer(this.provider, result.stdout, options.schema, options.onUsage, callSet).envelope;
         } catch (error) {
           options.signal.throwIfAborted();
           if (this.provider !== "claude" || !(error instanceof ClaudeSourceRequest || error instanceof ClaudeSourceCorrection)) throw error;
@@ -145,9 +147,11 @@ abstract class SubscriptionClient implements AgentClient {
           for (const call of envelope.toolCalls) {
             options.signal.throwIfAborted();
             let args: Record<string, unknown>;
-            try { args = parseToolArguments(call, toolSet); } catch { throw new Error("Subscription agent requested invalid source-tool arguments."); }
+            try { args = parseToolArguments(call, callSet); } catch { throw new Error("Subscription agent requested invalid source-tool arguments."); }
             let result: unknown;
-            try { result = await options.onTool(call.name, args); }
+            try {
+              result = options.actp && (call.name === "actp.find" || call.name === "actp.run") ? await runActpTool(options.actp, call.name, args) : await options.onTool(call.name, args);
+            }
             catch { throw new Error("Subscription source tool could not complete; this pass is incomplete."); }
             options.signal.throwIfAborted();
             transcript.push({role: "tool", name: call.name, args, result});

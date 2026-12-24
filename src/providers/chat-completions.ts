@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentFraming, type AgentClient, type AgentOptions } from "../harnesses/code-scanning/openai";
+import { actpToolSetFor, isActpTool, runActpTool, agentFraming, type AgentClient, type AgentOptions } from "../harnesses/code-scanning/openai";
 import { systemPrompt } from "../harnesses/code-scanning/prompts";
 import { scanTools, scanToolSet } from "../harnesses/code-scanning/tools";
 import type { CustomEndpoint } from "../shared/providers";
@@ -122,7 +122,8 @@ export class ChatCompletionsClient implements AgentClient {
   async run<T>(options: AgentOptions<T>): Promise<T> {
     const schema = z.toJSONSchema(options.schema);
     const toolSet = options.tools ?? scanToolSet;
-    const definitions = options.tools ? options.tools.definitions.map(tool => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters, strict: true } })) : tools;
+    const callSet = options.actp ? actpToolSetFor(toolSet) : toolSet;
+    const definitions = options.actp ? callSet.definitions.map(tool => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters, strict: true } })) : options.tools ? options.tools.definitions.map(tool => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters, strict: true } })) : tools;
     const custom = options.system ? agentFraming(options.steps, true, !!options.textResult) : undefined;
     const messages: Message[] = [
       { role: "system", content: options.system ?? systemPrompt },
@@ -166,9 +167,9 @@ export class ChatCompletionsClient implements AgentClient {
           ids.add(call.id);
           let result: unknown;
           try {
-            const args = toolSet.parse(call.function.name, JSON.parse(call.function.arguments || "{}"));
-            result = await options.onTool(call.function.name, args);
-          } catch (error) { result = { error: options.tools && error instanceof Error ? error.message : "Invalid tool arguments or unavailable source" }; }
+            const args = callSet.parse(call.function.name, JSON.parse(call.function.arguments || "{}"));
+            result = options.actp && isActpTool(call.function.name) ? await runActpTool(options.actp, call.function.name, args) : await options.onTool(call.function.name, args);
+          } catch (error) { result = { error: options.tools || options.actp ? (error instanceof Error ? error.message : "Invalid tool arguments") : "Invalid tool arguments or unavailable source" }; }
           options.signal.throwIfAborted();
           messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result ?? null) });
         }

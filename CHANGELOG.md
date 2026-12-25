@@ -9,6 +9,16 @@ OpenHack's version numbers.
 
 ## [Unreleased]
 
+### Added
+
+- Gold version label beside the dashboard power button.
+
+### Changed
+
+- Smooth 280ms sidebar collapse and expand transitions.
+- Synchronized sidebar and main panel movement.
+- Subtle navigation label fade with reduced-motion support.
+
 ## [1.0.2.b2] - 2026-12-25
 
 ### Added

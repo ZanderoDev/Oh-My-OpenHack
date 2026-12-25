@@ -80,6 +80,7 @@ export function SidebarLinks({
             ))}
           </div>
           <PowerButton rail={false} />
+          <span className="brand-gold sidebar-version">version - 1.0.2</span>
         </div>
       )}
       {rail && <PowerButton rail />}

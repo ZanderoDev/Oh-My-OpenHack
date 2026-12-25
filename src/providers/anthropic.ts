@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { actpToolSetFor, isActpTool, runActpTool, type AgentClient, type AgentOptions, type ReasoningEffort } from "../harnesses/code-scanning/openai";
-import { systemPrompt } from "../harnesses/code-scanning/prompts";
+import { systemPromptFor } from "../harnesses/code-scanning/prompts";
 import { scanToolSet } from "../harnesses/code-scanning/tools";
 import { agentFraming } from "../harnesses/code-scanning/openai";
 import { MAX_COMPLETION_BYTES, readJsonLimited } from "./bounded-json";
@@ -116,7 +116,7 @@ export class AnthropicClient implements AgentClient {
       }
       options.onEvent(`${options.name} · ${step === options.steps ? "completing" : `step ${step + 1}`}`);
       const response = await this.post({
-        model: this.model, system: options.system ?? systemPrompt, messages, max_tokens: 10000,
+        model: this.model, system: options.system ?? systemPromptFor(options), messages, max_tokens: 10000,
         ...(allowTools ? {
           tools: callSet.definitions.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.parameters, strict: true })),
           tool_choice: step === options.steps ? { type: "none" } : { type: "auto", disable_parallel_tool_use: true },
@@ -147,7 +147,7 @@ export class AnthropicClient implements AgentClient {
           let result: unknown, failed = false;
           try {
             const args = callSet.parse(call.name, call.input);
-            result = options.actp && isActpTool(call.name) ? await runActpTool(options.actp, call.name, args) : await options.onTool(call.name, args);
+            result = options.actp && isActpTool(call.name) ? await runActpTool(options.actp, call.name, args, options.signal) : await options.onTool(call.name, args);
           } catch (error) { result = { error: options.tools || options.actp ? (error instanceof Error ? error.message : "Invalid tool arguments") : "Invalid tool arguments or unavailable source" }; failed = true; }
           options.signal.throwIfAborted();
           results.push({ type: "tool_result", tool_use_id: call.id, content: JSON.stringify(result ?? null), ...(failed ? { is_error: true } : {}) });

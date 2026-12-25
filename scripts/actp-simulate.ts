@@ -176,6 +176,12 @@ async function main(): Promise<void> {
     check(sentTools.includes("read_file"), "the scan's source tools were not kept alongside ACTP");
     console.log(`4. tools offered to the model: ${sentTools.join(", ")}`);
 
+    const sentInstructions = String(seen.bodies[0]?.instructions ?? "");
+    check(sentInstructions.includes("ACTP gateway tools are enabled."), "the system prompt did not explain the ACTP tools");
+    check(sentInstructions.includes("actp.find") && sentInstructions.includes("actp.run"), "the system prompt did not name actp.find and actp.run");
+    check(sentInstructions.includes("q_extract"), "the system prompt did not explain q_extract");
+    console.log("4b. system prompt includes the ACTP usage guide (actp.find, actp.run, q_extract, approvals)");
+
     const findOutput = seen.outputs.find(output => Array.isArray((output as { t?: unknown }).t));
     check(findOutput, "actp.find output was not returned to the model");
     check(((findOutput as { t: { name: string }[] }).t ?? []).some(tool => tool.name.includes("summary_get")), "actp.find did not return the demo summary tool");

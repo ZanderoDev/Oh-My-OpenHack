@@ -66,10 +66,11 @@ describe("ACTP in the dashboard chat", () => {
   });
 
   test("with ACTP off the chat keeps its original tools and never exposes actp.*", async () => {
-    const seen: { tools?: string[]; actp?: unknown } = {};
+    const seen: { tools?: string[]; actp?: unknown; system?: string } = {};
     const client: AgentClient = { async run<T>(options: AgentOptions<T>) {
       seen.tools = options.tools?.definitions.map(tool => tool.name);
       seen.actp = options.actp;
+      seen.system = options.system;
       return options.schema.parse({ answer: "Done." });
     } };
     const app = await fixture(client);
@@ -78,6 +79,25 @@ describe("ACTP in the dashboard chat", () => {
     expect(seen.tools).not.toContain("actp.find");
     expect(seen.actp).toBeUndefined();
     expect(seen.tools).toContain("get_overview");
+    expect(seen.system).toContain("You are the OpenHack Assistant");
+    expect(seen.system).not.toContain("ACTP gateway tools are enabled.");
+  });
+
+  test("with ACTP enabled the chat system prompt explains actp.find and actp.run", async () => {
+    const seen: { system?: string } = {};
+    const client: AgentClient = { async run<T>(options: AgentOptions<T>) {
+      seen.system = options.system;
+      return options.schema.parse({ answer: "Done." });
+    } };
+    const app = await fixture(client);
+    await app.workspace.updateSettings({ actp: { enabled: true } });
+    const chat = await app.workspace.createChat({ message: "List tools", provider: "codex", root: null });
+    await settled(app.workspace, chat.id);
+    expect(seen.system).toContain("You are the OpenHack Assistant");
+    expect(seen.system).toContain("ACTP gateway tools are enabled.");
+    expect(seen.system).toContain("actp.find");
+    expect(seen.system).toContain("actp.run");
+    expect(seen.system).toContain("q_extract");
   });
 
   test("a missing ACTP gateway fails closed and the chat still answers", async () => {

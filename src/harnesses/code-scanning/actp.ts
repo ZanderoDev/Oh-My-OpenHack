@@ -94,40 +94,108 @@ export interface ActpGatewayOptions {
   timeoutMs?: number;
 }
 
-const ACTP_ENV = { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONDONTWRITEBYTECODE: "1" };
+// Do not expose the scanner's provider credentials to the gateway or its children.
+// Other environment settings remain available for existing, explicitly configured MCP tools.
+const SCANNER_CREDENTIALS = new Set(["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MORPH_API_KEY"]);
+function actpEnvironment(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && !SCANNER_CREDENTIALS.has(key.toUpperCase())) env[key] = value;
+  }
+  return { ...env, PYTHONIOENCODING: "utf-8", PYTHONDONTWRITEBYTECODE: "1" };
+}
+
+const MAX_ACTP_STDOUT_BYTES = 8 * 1024 * 1024;
+const MAX_ACTP_STDERR_BYTES = 256 * 1024;
+class ActpOutputLimitError extends Error {}
+
+async function readActpOutput(stream: ReadableStream<Uint8Array>, limit: number, signal: AbortSignal): Promise<string> {
+  const reader = stream.getReader();
+  const stop = () => { void reader.cancel().catch(() => {}); };
+  if (signal.aborted) stop();
+  else signal.addEventListener("abort", stop, { once: true });
+  const decoder = new TextDecoder();
+  const chunks: string[] = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > limit) {
+        void reader.cancel().catch(() => {});
+        throw new ActpOutputLimitError("ACTP gateway output exceeded its limit.");
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    return chunks.join("");
+  } finally {
+    signal.removeEventListener("abort", stop);
+    reader.releaseLock();
+  }
+}
 
 /**
  * Calls the local ACTP gateway over its stdio MCP server.
  * The same shape as the engine's stdio invocation: one JSON-RPC request per
  * call, answered with a JSON-RPC envelope on stdout.
  */
-export async function callActpGateway(options: ActpGatewayOptions, tool: ActpToolName, args: Record<string, unknown>): Promise<ActpCallResponse> {
+export async function callActpGateway(options: ActpGatewayOptions, tool: ActpToolName, args: Record<string, unknown>, signal?: AbortSignal): Promise<ActpCallResponse> {
   const command = options.command?.trim() || "actp";
   const home = options.home?.trim();
   const argv = [...(home ? ["--home", home] : []), "serve", "--stdio", "--mode", "native"];
+  const cancelled = (): ActpCallResponse => ({ ok: false, code: "ACTP_CANCELLED", error: "ACTP gateway call cancelled; external effects may be unknown." });
+  const timedOut = (): ActpCallResponse => ({ ok: false, code: "ACTP_TIMEOUT", error: "ACTP gateway timed out; external effects may be unknown." });
+  if (signal?.aborted) return cancelled();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 60_000);
+  let timeout = false;
+  const cancel = () => controller.abort();
+  signal?.addEventListener("abort", cancel, { once: true });
+  const timer = setTimeout(() => { timeout = true; controller.abort(); }, options.timeoutMs ?? 60_000);
+  let terminate: (() => void) | undefined;
+  let completedNormally = false;
   try {
     let requestArgs: Record<string, unknown>;
     try { requestArgs = gatewayArguments(tool, args); }
     catch { return { ok: false, code: "INVALID_PARAMS", error: "Invalid ACTP tool arguments." }; }
-    const proc = Bun.spawn([command, ...argv], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: ACTP_ENV, signal: controller.signal });
-    const request = {
-      jsonrpc: "2.0", id: 1, method: "tools/call",
-      params: { name: tool, arguments: requestArgs },
-    };
-    proc.stdin.write(JSON.stringify(request) + "\n");
-    proc.stdin.end();
-    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-    if (controller.signal.aborted) return { ok: false, code: "ACTP_TIMEOUT", error: `ACTP gateway did not answer within ${Math.round((options.timeoutMs ?? 60_000) / 1000)}s.` };
-    if (code !== 0 && !out.trim()) return { ok: false, code: "ACTP_UNAVAILABLE", error: `ACTP gateway exited with code ${code}${err.trim() ? `: ${err.trim().slice(0, 400)}` : ""}` };
-    if (!out.trim()) return { ok: false, code: "ACTP_UNAVAILABLE", error: `ACTP gateway exited with code ${code} and no output${err.trim() ? `: ${err.trim().slice(0, 400)}` : "."}` };
-    return parseGatewayOutput(out, err);
+    if (signal?.aborted) return cancelled();
+    const proc = Bun.spawn([command, ...argv], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: actpEnvironment() });
+    terminate = () => { try { proc.kill("SIGKILL"); } catch { /* already exited */ } };
+    const stopped = new Promise<never>((_resolve, reject) => {
+      const stop = () => { terminate?.(); reject(new Error("ACTP gateway interrupted.")); };
+      if (controller.signal.aborted) stop();
+      else controller.signal.addEventListener("abort", stop, { once: true });
+    });
+    // Begin draining both pipes before writing; cap each independently.
+    const completed = Promise.all([
+      readActpOutput(proc.stdout, MAX_ACTP_STDOUT_BYTES, controller.signal),
+      readActpOutput(proc.stderr, MAX_ACTP_STDERR_BYTES, controller.signal),
+      proc.exited,
+      (async () => {
+        proc.stdin.write(JSON.stringify({
+          jsonrpc: "2.0", id: 1, method: "tools/call",
+          params: { name: tool, arguments: requestArgs },
+        }) + "\n");
+        await proc.stdin.end();
+      })(),
+    ] as const);
+    const [out, , code] = await Promise.race([completed, stopped]);
+    completedNormally = true;
+    if (signal?.aborted) return cancelled();
+    if (timeout) return timedOut();
+    if (code !== 0 || !out.trim()) return { ok: false, code: "ACTP_UNAVAILABLE", error: "ACTP gateway exited without a successful response; external effects may be unknown." };
+    return parseGatewayOutput(out);
   } catch (error) {
-    if (controller.signal.aborted) return { ok: false, code: "ACTP_TIMEOUT", error: `ACTP gateway did not answer within ${(options.timeoutMs ?? 60_000) / 1000}s.` };
-    return { ok: false, code: "ACTP_UNAVAILABLE", error: `ACTP gateway could not run: ${error instanceof Error ? error.message : String(error)}` };
+    if (signal?.aborted) return cancelled();
+    if (timeout) return timedOut();
+    if (error instanceof ActpOutputLimitError) return { ok: false, code: "ACTP_OUTPUT_LIMIT", error: "ACTP gateway output exceeded its limit; external effects may be unknown." };
+    // Child-process diagnostics can contain credentials or arbitrary upstream text.
+    return { ok: false, code: "ACTP_UNAVAILABLE", error: "ACTP gateway could not run or complete; external effects may be unknown." };
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
+    if (!completedNormally) { controller.abort(); terminate?.(); }
   }
 }
 

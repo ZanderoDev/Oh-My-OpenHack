@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { actpToolSetFor, isActpTool, runActpTool, agentFraming, type AgentClient, type AgentOptions } from "../harnesses/code-scanning/openai";
-import { systemPrompt } from "../harnesses/code-scanning/prompts";
+import { systemPromptFor } from "../harnesses/code-scanning/prompts";
 import { scanTools, scanToolSet } from "../harnesses/code-scanning/tools";
 import type { CustomEndpoint } from "../shared/providers";
 import { MAX_COMPLETION_BYTES, readJsonLimited } from "./bounded-json";
@@ -120,13 +120,14 @@ export class ChatCompletionsClient implements AgentClient {
   }
 
   async run<T>(options: AgentOptions<T>): Promise<T> {
+    const allowTools = options.allowTools !== false;
     const schema = z.toJSONSchema(options.schema);
     const toolSet = options.tools ?? scanToolSet;
     const callSet = options.actp ? actpToolSetFor(toolSet) : toolSet;
     const definitions = options.actp ? callSet.definitions.map(tool => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters, strict: true } })) : options.tools ? options.tools.definitions.map(tool => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters, strict: true } })) : tools;
     const custom = options.system ? agentFraming(options.steps, true, !!options.textResult) : undefined;
     const messages: Message[] = [
-      { role: "system", content: options.system ?? systemPrompt },
+      { role: "system", content: options.system ?? systemPromptFor(options) },
       { role: "user", content: custom ? `${options.prompt}\n\n${custom.intro}` : `${options.prompt}\n\nCoordinator budget: at most ${options.steps} tool rounds. Focus on your assigned role and source objectives. Return the requested JSON as soon as the review is finished; do not keep exploring unrelated code. If evidence is missing, explicitly mark it unreviewed or uncertain rather than claiming completion.` },
     ];
     for (let step = 0; step <= options.steps; step++) {
@@ -138,7 +139,7 @@ export class ChatCompletionsClient implements AgentClient {
       const finishing = step === options.steps;
       const body: Record<string, unknown> = {
         model: this.model, messages: this.schemaInPrompt && !options.textResult ? [...messages, { role: "user", content: schemaNote(schema) }] : messages,
-        tools: definitions, tool_choice: finishing ? "none" : "auto", parallel_tool_calls: false, max_tokens: 10000,
+        ...(allowTools ? { tools: definitions, tool_choice: finishing ? "none" : "auto", parallel_tool_calls: false } : {}), max_tokens: 10000,
       };
       if (!this.schemaInPrompt && !options.textResult) body.response_format = { type: "json_schema", json_schema: { name: options.name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "Agent", strict: true, schema } };
       let response = await this.post(body, options.signal, options.beforeRequest, options.onEvent);
@@ -158,6 +159,7 @@ export class ChatCompletionsClient implements AgentClient {
       const calls = message.tool_calls ?? [];
       messages.push({ role: "assistant", content: message.content ?? null, ...(calls.length ? { tool_calls: calls } : {}) });
       if (calls.length) {
+        if (!allowTools) throw new Error("Chat Completions returned an unavailable tool call; this pass is incomplete.");
         if (finishing) { options.onFinish?.("tool_limit"); throw new Error("Agent exceeded its tool budget."); }
         if (calls.length > 8) throw new Error("Agent requested too many tools in one step.");
         const ids = new Set<string>();
@@ -168,7 +170,7 @@ export class ChatCompletionsClient implements AgentClient {
           let result: unknown;
           try {
             const args = callSet.parse(call.function.name, JSON.parse(call.function.arguments || "{}"));
-            result = options.actp && isActpTool(call.function.name) ? await runActpTool(options.actp, call.function.name, args) : await options.onTool(call.function.name, args);
+            result = options.actp && isActpTool(call.function.name) ? await runActpTool(options.actp, call.function.name, args, options.signal) : await options.onTool(call.function.name, args);
           } catch (error) { result = { error: options.tools || options.actp ? (error instanceof Error ? error.message : "Invalid tool arguments") : "Invalid tool arguments or unavailable source" }; }
           options.signal.throwIfAborted();
           messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result ?? null) });

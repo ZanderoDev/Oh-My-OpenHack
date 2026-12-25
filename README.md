@@ -1,12 +1,14 @@
 # Oh My OpenHack
 
-A visual fork of [OpenHack](https://github.com/openhackai/OpenHack) by [ZanderoDev](https://github.com/ZanderoDev). A slow aurora moves across the lower corner of the dashboard. Pixel stars fade near the center so the text stays easy to read.
+An independent fork of [OpenHack](https://github.com/openhackai/OpenHack) by [ZanderoDev](https://github.com/ZanderoDev), with a customizable dashboard and optional [ACTP](https://github.com/ZanderoDev/ACTP) gateway integration.
+
+The stable source is on `main`. Experimental changes are on `beta`. See the [changelog](CHANGELOG.md) for release history.
 
 [![Animated preview of Oh My OpenHack switching from dark mode to Arctic Aurora.](docs/assets/oh-my-openhack.gif)](docs/assets/oh-my-openhack.mp4)
 
 [Watch the 15-second UI preview](docs/assets/oh-my-openhack.mp4) · [View the light theme](docs/assets/arctic-aurora.png)
 
-## Meadow · UI v1.0.1
+## Meadow
 
 Choose **Settings → Background → Meadow**. Light mode shows a breezy meadow. Dark mode brings out the moon and fireflies. Choose System to follow your device. Both scenes are bundled locally and respect reduced motion.
 
@@ -49,6 +51,16 @@ bun run build
 ./bin/omoph dashboard stop
 ./bin/omoph
 ```
+
+### Optional ACTP gateway (beta)
+
+ACTP 1.2.4 is a separate local dependency. Enable it in dashboard Settings only when you need it. The existing source tools remain available, and disabling ACTP retains the original toolset and instructions.
+
+Check that the gateway is installed with `actp --version`. See the [ACTP repository](https://github.com/ZanderoDev/ACTP) for its installation and configuration.
+
+The integration limits gateway output, handles cancellation, and reports failures without silently falling back to an unapproved execution path. The selected provider still processes the information supplied to it; use appropriate gateway policies and do not expose private data.
+
+**Validation:** the local 1.0.2.b2 test run passed 313 tests across 45 files, followed by a production build and an ACTP 1.2.4 simulation. In that simulation, the large tool-result payload sent to the model fell from 3,325 to 374 bytes (89% smaller). This is a payload measurement, not a total token or cost benchmark. Live-model compatibility remains to be validated.
 
 ### Where did my wallpaper go?
 

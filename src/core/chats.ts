@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { z } from "zod";
 import type { AgentClient } from "../harnesses/code-scanning/openai";
 import { actpToolSetFor, isActpTool, runActpTool } from "../harnesses/code-scanning/openai";
+import { actpGuide } from "../harnesses/code-scanning/prompts";
 import type { ActpGatewayOptions } from "../harnesses/code-scanning/actp";
 import { inventory, useTool } from "../harnesses/code-scanning/project";
 import { buildSourceGraph } from "../harnesses/code-scanning/source-graph";
@@ -235,7 +236,7 @@ export class LocalChats {
       const actp: ActpGatewayOptions | undefined = run.settings.actp?.enabled ? { command: run.settings.actp.command, home: run.settings.actp.home } : undefined;
       const result = await run.client.run({
         name: "OpenHack chat",
-        system: CHAT_SYSTEM,
+        system: actp ? `${CHAT_SYSTEM}\n\n${actpGuide}` : CHAT_SYSTEM,
         tools: actp ? actpToolSetFor(chatToolSet(!!project)) : chatToolSet(!!project),
         ...(actp ? { actp } : {}),
         prompt: chatPrompt({ root: run.root, scope, overview, files: project ? [...project.files.keys()] : [], history: run.history, question: run.question }),
@@ -248,7 +249,7 @@ export class LocalChats {
           // ACTP kernel primitives go through the local gateway when ACTP is enabled.
           if (actp && isActpTool(name)) {
             step(`${name} · ${typeof args.plan === "string" ? args.plan.slice(0, 120) : String(args.query ?? "")}`);
-            return runActpTool(actp, name, args);
+            return runActpTool(actp, name, args, run.signal);
           }
           // Source tools answer synchronously from the selected project's snapshot.
           if (isSourceTool(name)) {

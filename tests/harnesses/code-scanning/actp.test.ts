@@ -10,9 +10,11 @@ import {
 import {
   actpToolSetFor, isActpTool, runActpTool, OpenAIClient,
 } from "../../../src/harnesses/code-scanning/openai";
+import { actpGuide, systemPrompt, systemPromptFor } from "../../../src/harnesses/code-scanning/prompts";
 import { scanToolSet } from "../../../src/harnesses/code-scanning/tools";
 import { ChatCompletionsClient } from "../../../src/providers/chat-completions";
 import { AnthropicClient } from "../../../src/providers/anthropic";
+import { CodexClient } from "../../../src/providers/subscription";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -128,6 +130,33 @@ describe("ACTP gateway toolset", () => {
     expect(missing).toMatchObject({ error: expect.stringContaining("ACTP gateway could not run"), code: "ACTP_UNAVAILABLE" });
   });
 
+  test("a cancelled request does not launch a gateway", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const result = await runActpTool({ command: "/nonexistent/actp-binary" }, "actp.find",
+      { query: "*", detail: "compact", k: 1 }, controller.signal);
+    expect(result).toMatchObject({ ok: false, code: "ACTP_CANCELLED", recoverable: false });
+  });
+
+  test("Chat Completions rejects tool requests during tool-free passes", async () => {
+    const bodies: any[] = [];
+    let dispatched = false;
+    const client = new ChatCompletionsClient("k", "m", "http://127.0.0.1:1", "Test", async (_url, init) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ choices: [{ finish_reason: "tool_calls", message: {
+        content: null, tool_calls: [{ id: "t1", type: "function", function: {
+          name: "read_file", arguments: JSON.stringify({ path: "a.ts", start: 1 }),
+        } }],
+      } }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    await expect(client.run({ name: "Sim", prompt: "p", schema: z.object({ done: z.boolean() }),
+      signal: new AbortController().signal, steps: 1, allowTools: false, actp: {},
+      onTool: () => { dispatched = true; return {}; }, onUsage() {}, onEvent() {},
+    })).rejects.toThrow("unavailable tool call");
+    expect(bodies[0].tools).toBeUndefined();
+    expect(dispatched).toBe(false);
+  });
+
   test("calls the real local ACTP gateway over stdio when it is installed", async () => {
     const probe = Bun.spawnSync(["actp", "--version"], { stdout: "pipe", stderr: "pipe" });
     if (probe.exitCode !== 0) return; // the gateway is an optional local add-on
@@ -220,6 +249,94 @@ describe("OpenAI Responses client with ACTP", () => {
     });
     const names = (server.bodies[0].tools as { name: string }[]).map(tool => tool.name);
     expect(names).toEqual(["graph_neighbors", "list_files", "read_file", "search"]);
+  });
+});
+
+describe("ACTP system prompt guidance", () => {
+  test("the ACTP guide is added only when ACTP is enabled", () => {
+    expect(systemPromptFor({})).toBe(systemPrompt);
+    expect(systemPromptFor({ actp: undefined })).toBe(systemPrompt);
+    expect(systemPromptFor({ actp: {} })).toBe(`${systemPrompt}\n${actpGuide}`);
+    expect(systemPrompt).not.toContain("actp.find");
+    expect(actpGuide).toContain("actp.find");
+    expect(actpGuide).toContain("actp.run");
+  });
+
+  test("the guide explains the gateway's real shapes and safe error handling", () => {
+    for (const phrase of [
+      "actp.find",
+      "actp.run",
+      "detail",
+      "catalog",
+      "q_extract",
+      "0..4095",
+      '"mode":"ref"',
+      "content_withheld",
+      "APPROVAL_REQUIRED",
+      "approval_id",
+      "actp approvals show <approval_id>",
+      "actp approve <approval_id>",
+      "EXECUTION_OUTCOME_UNKNOWN",
+      "APPROVAL_IN_PROGRESS",
+      "Q_EXTRACT_VIOLATION",
+      "COMPILE_ERROR",
+      "UNKNOWN_TOOL",
+      "cap(\"$0\")",
+      "untrusted data",
+    ]) expect(actpGuide).toContain(phrase);
+  });
+
+  test("all four clients put the ACTP guide in the system prompt only when ACTP is on", async () => {
+    // Responses
+    const responsesBodies: any[] = [];
+    const responses = new OpenAIClient("k", "m", "http://127.0.0.1:1", async (_url, init) => {
+      responsesBodies.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify(responseJSON([{ type: "message", content: [{ type: "output_text", text: '{"done":true}' }] }])), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    for (const actp of [undefined, {}]) {
+      await responses.run({ name: "Sim", prompt: "p", schema: z.object({ done: z.boolean() }), signal: new AbortController().signal, steps: 1, ...(actp ? { actp } : {}), onTool: () => ({}), onUsage() {}, onEvent() {} });
+    }
+    expect(responsesBodies[0].instructions).toBe(systemPrompt);
+    expect(responsesBodies[1].instructions).toBe(systemPromptFor({ actp: {} }));
+    expect(responsesBodies[1].instructions).not.toBe(responsesBodies[0].instructions);
+
+    // Chat Completions
+    const chatBodies: any[] = [];
+    const chat = new ChatCompletionsClient("k", "m", "http://127.0.0.1:1", "Test", async (_url, init) => {
+      chatBodies.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: '{"done":true}' } }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    for (const actp of [undefined, {}]) {
+      await chat.run({ name: "Sim", prompt: "p", schema: z.object({ done: z.boolean() }), signal: new AbortController().signal, steps: 1, ...(actp ? { actp } : {}), onTool: () => ({}), onUsage() {}, onEvent() {} });
+    }
+    expect(chatBodies[0].messages[0]).toEqual({ role: "system", content: systemPrompt });
+    expect(chatBodies[1].messages[0]).toEqual({ role: "system", content: systemPromptFor({ actp: {} }) });
+
+    // Anthropic
+    const anthropicBodies: any[] = [];
+    const anthropic = new AnthropicClient("k", "m", async (_url, init) => {
+      anthropicBodies.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ content: [{ type: "text", text: '{"done":true}' }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    for (const actp of [undefined, {}]) {
+      await anthropic.run({ name: "Sim", prompt: "p", schema: z.object({ done: z.boolean() }), signal: new AbortController().signal, steps: 1, ...(actp ? { actp } : {}), onTool: () => ({}), onUsage() {}, onEvent() {} });
+    }
+    expect(anthropicBodies[0].system).toBe(systemPrompt);
+    expect(anthropicBodies[1].system).toBe(systemPromptFor({ actp: {} }));
+
+    // Subscription (Codex) — the system prompt is part of the stdin prompt sent to the CLI
+    const inputs: string[] = [];
+    const codex = new CodexClient("test", undefined, { runner: async request => {
+      if (request.args.includes("status")) return { stdout: "Logged in using ChatGPT", stderr: "", exitCode: 0 };
+      inputs.push(request.input ?? "");
+      return { stdout: [JSON.stringify({ type: "thread.started", thread_id: "t" }), JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify({ response: { kind: "result", result: { done: true } } }) } }), JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } })].join("\n"), stderr: "", exitCode: 0 };
+    } });
+    for (const actp of [undefined, {}]) {
+      await codex.run({ name: "Sim", prompt: "p", schema: z.object({ done: z.boolean() }), signal: new AbortController().signal, steps: 1, ...(actp ? { actp } : {}), onTool: () => ({}), onUsage() {}, onEvent() {} });
+    }
+    expect(inputs[0]).toContain(systemPrompt);
+    expect(inputs[0]).not.toContain("ACTP gateway tools are enabled.");
+    expect(inputs[1]).toContain(actpGuide);
   });
 });
 

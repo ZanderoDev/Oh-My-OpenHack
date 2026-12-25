@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { systemPrompt } from "./prompts";
+import { systemPromptFor } from "./prompts";
 
 import { scanTools, scanToolSet, type ToolSet } from "./tools";
 import { actpToolSet, callActpGateway, type ActpGatewayOptions } from "./actp";
@@ -35,9 +35,20 @@ export function actpToolSetFor(extra?: ToolSet): ToolSet {
 }
 
 /** Runs an ACTP kernel primitive against the local gateway. Never throws. */
-export async function runActpTool(actp: ActpGatewayOptions, name: string, args: Record<string, unknown>): Promise<unknown> {
-  const response = await callActpGateway(actp, name as "actp.find" | "actp.run", args);
-  return response.ok ? response.result ?? null : { error: response.error ?? "ACTP gateway call failed.", code: response.code ?? "ACTP_ERROR" };
+export async function runActpTool(actp: ActpGatewayOptions, name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+  const response = await callActpGateway(actp, name as "actp.find" | "actp.run", args, signal);
+  if (response.ok) return response.result ?? null;
+  const body = response.result && typeof response.result === "object" && !Array.isArray(response.result)
+    ? response.result as Record<string, unknown> : {};
+  // Keep protocol status, not arbitrary upstream output, handles, or raw diagnostics.
+  const status: Record<string, unknown> = { ok: false, error: response.error ?? "ACTP gateway call failed.", code: response.code ?? "ACTP_ERROR" };
+  if (body.stage === "preflight" || body.stage === "runtime") status.stage = body.stage;
+  if (typeof body.recoverable === "boolean") status.recoverable = body.recoverable;
+  if (Number.isSafeInteger(body.failed_step_index) && (body.failed_step_index as number) >= 0) status.failed_step_index = body.failed_step_index;
+  if (Number.isSafeInteger(body.rpcCode)) status.rpcCode = body.rpcCode;
+  if (response.code === "APPROVAL_REQUIRED" && typeof body.approval_id === "string" && /^apr_[A-Za-z0-9_-]{1,128}$/.test(body.approval_id)) status.approval_id = body.approval_id;
+  if (["ACTP_CANCELLED", "ACTP_TIMEOUT", "ACTP_OUTPUT_LIMIT", "ACTP_UNAVAILABLE", "ACTP_BAD_RESPONSE", "EXECUTION_OUTCOME_UNKNOWN", "APPROVAL_IN_PROGRESS"].includes(String(status.code))) status.recoverable = false;
+  return status;
 }
 
 export interface AgentOptions<T> {
@@ -159,7 +170,7 @@ export class OpenAIClient implements AgentClient {
       }
       options.onEvent(`${options.name} · ${step === options.steps ? "completing" : `step ${step + 1}`}`);
       const response = await this.post({
-        model: this.model, instructions: options.system ?? systemPrompt, input, store: false,
+        model: this.model, instructions: options.system ?? systemPromptFor(options), input, store: false,
         ...(this.reasoningEffort ? { reasoning: { effort: this.reasoningEffort } } : {}),
         include: ["reasoning.encrypted_content"], max_output_tokens: 10000,
         ...(allowTools ? { tools: definitions, tool_choice: step === options.steps ? "none" : "auto", parallel_tool_calls: false } : {}),
@@ -186,7 +197,7 @@ export class OpenAIClient implements AgentClient {
           let result: unknown;
           try {
             const args = callSet.parse(call.name ?? "", JSON.parse(call.arguments ?? "{}"));
-            result = options.actp && isActpTool(call.name ?? "") ? await runActpTool(options.actp, call.name ?? "", args) : await options.onTool(call.name ?? "", args);
+            result = options.actp && isActpTool(call.name ?? "") ? await runActpTool(options.actp, call.name ?? "", args, options.signal) : await options.onTool(call.name ?? "", args);
           } catch (error) { result = { error: options.tools || options.actp ? (error instanceof Error ? error.message : "Invalid tool arguments") : "Invalid tool arguments or unavailable source" }; }
           options.signal.throwIfAborted();
           input.push({ type: "function_call_output", call_id: call.call_id, output: JSON.stringify(result ?? null) });

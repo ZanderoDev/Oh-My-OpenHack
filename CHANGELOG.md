@@ -9,6 +9,41 @@ OpenHack's version numbers.
 
 ## [Unreleased]
 
+## [1.0.2.b2] - 2026-12-25
+
+### Added
+
+- Conditional ACTP guidance in source-review and dashboard chat system prompts. The original prompts remain unchanged when ACTP is disabled.
+- Consistent ACTP guidance across the API provider adapters and subscription adapter.
+- Regression tests for cancellation before gateway launch and tool-free Chat Completions passes.
+
+### Fixed
+
+- Preserve structured gateway failure information where available.
+- Enforce tool-free passes in Chat Completions.
+- Propagate cancellation to the local gateway and bound subprocess output.
+- Reduce inheritance of provider credentials by the gateway subprocess.
+- Correct the JSON-RPC newline delimiter to restore gateway communication.
+
+### Validation
+
+- 313 tests passed across 45 files (4,301 assertions); TypeScript and production build passed.
+- All local ACTP 1.2.4 simulation checks passed.
+- Large-result payload reduced from 3,325 to 374 bytes in the simulation. Total token savings and live-provider compatibility are not yet established.
+- Existing Vite chunk-size and React compiler warnings remain.
+
+## [1.0.2.b1] - 2026-12-24
+
+### Added
+
+- Initial experimental ACTP 1.2.4 gateway integration with the existing source tools.
+- Experimental Local Project mode.
+
+### Fixed
+
+- Native gateway protocol compatibility and argument validation.
+- Dashboard wizard scrolling.
+
 ## [1.0.1] - 2026-12-23
 
 ### Added
@@ -64,6 +99,8 @@ First public Oh My OpenHack UI release, based on upstream OpenHack 2.1.1.
 
 - Added support for system reduced-motion preferences, including a static background and instant theme transitions.
 
-[Unreleased]: https://github.com/ZanderoDev/Oh-My-OpenHack/compare/v1.0.1...main
+[Unreleased]: https://github.com/ZanderoDev/Oh-My-OpenHack/tree/beta
+[1.0.2.b2]: https://github.com/ZanderoDev/Oh-My-OpenHack/compare/1.0.2.b1...beta
+[1.0.2.b1]: https://github.com/ZanderoDev/Oh-My-OpenHack/releases/tag/1.0.2.b1
 [1.0.1]: https://github.com/ZanderoDev/Oh-My-OpenHack/releases/tag/v1.0.1
 [1.0.0]: https://github.com/ZanderoDev/Oh-My-OpenHack/releases/tag/v1.0.0

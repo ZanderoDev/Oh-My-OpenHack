@@ -1,0 +1,21 @@
+[package]
+name = "oh-my-openhack"
+version = "2.1.1"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+flate2 = "1"
+
+[dependencies]
+tauri = { version = "2.8", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+flate2 = "1"
+
+[profile.release]
+strip = true
+lto = true
+opt-level = "s"
+codegen-units = 1
+panic = "abort"

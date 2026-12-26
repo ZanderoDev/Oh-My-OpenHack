@@ -1,0 +1,30 @@
+name: Desktop Windows (.exe)
+on:
+  workflow_dispatch:
+  push:
+    branches: [beta]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bun install --frozen-lockfile
+      - run: bun run build:standalone --target=bun-windows-x64
+      - run: cp dist/standalone/windows-x64/openhack.exe src-tauri/openhack.bin
+        shell: bash
+      - run: bunx @tauri-apps/cli@2 icon app-icon.png
+      - run: bunx @tauri-apps/cli@2 build --no-bundle
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Oh-My-OpenHack-windows
+          path: src-tauri/target/release/oh-my-openhack.exe
+          if-no-files-found: error
